@@ -144,6 +144,8 @@ def gate(phone, text):
             db.commit()
             return None   # let Claude welcome them and send the sign-in link
         return "This bot is invite-only. Send 'join <code>' if you have one."
+    if phone == ADMIN:
+        return None
     today = datetime.date.today().isoformat()
     count = (user[1] or 0) + 1 if user[0] == today else 1
     if count > DAILY_LIMIT:
