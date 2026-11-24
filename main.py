@@ -23,11 +23,20 @@ async def incoming(request: Request, bg: BackgroundTasks):
     for entry in body.get("entry", []):
         for change in entry.get("changes", []):
             for msg in change["value"].get("messages", []):
-                if msg["id"] in seen or msg.get("type") != "text":
+                if msg["id"] in seen:
                     continue
                 seen.add(msg["id"])
-                bg.add_task(handle, msg["from"], msg["text"]["body"])
+                if msg.get("type") == "text":
+                    bg.add_task(handle, msg["from"], msg["text"]["body"])
+                elif msg.get("type") in MEDIA_TYPES:
+                    bg.add_task(send, msg["from"], NON_TEXT_REPLY)
     return {"ok": True}   # reply to Meta fast, or it retries
+
+MEDIA_TYPES = {"image", "video", "audio", "document", "sticker", "location", "contacts"}
+NON_TEXT_REPLY = ("I can only read text messages for now. Type or paste the link you want to save "
+                  "and I'll take it from there.")
+ERROR_REPLY = ("Sorry, I hit a problem and couldn't finish that. Please send it again in a minute. "
+               "If it keeps happening, let the person who invited you know.")
 
 def handle(phone, text):
     log.info("IN  %s: %s", phone, text[:200])
@@ -35,7 +44,10 @@ def handle(phone, text):
         reply = run(phone, text)
     except Exception:
         log.exception("agent failed")
-        reply = "Sorry, something went wrong. Try again in a bit."
+        reply = ERROR_REPLY
+    send(phone, reply)
+
+def send(phone, reply):
     log.info("OUT %s: %s", phone, reply[:200])
     httpx.post(f"https://graph.facebook.com/v21.0/{PHONE_ID}/messages",
                headers={"Authorization": f"Bearer {WA_TOKEN}"},

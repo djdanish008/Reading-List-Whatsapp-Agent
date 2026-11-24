@@ -1,4 +1,5 @@
 import os, re, json, sqlite3, datetime, secrets, httpx, gspread
+from urllib.parse import quote
 from bs4 import BeautifulSoup
 from anthropic import Anthropic
 from dotenv import load_dotenv
@@ -13,6 +14,7 @@ DB_PATH = os.environ.get("DB_PATH", "bot.db")
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000")
 ADMIN = os.environ["ADMIN_PHONE"]
 MODEL = os.environ.get("MODEL", "claude-haiku-4-5")   # cheaper; switch to sonnet anytime
+BOT_PHONE = os.environ.get("BOT_PHONE", "")   # the bot's own WhatsApp number, digits with country code
 
 # ---------- State: SQLite ----------
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -120,19 +122,80 @@ tools = [
 
 def system_prompt(phone):
     sheet = "connected" if get_sheet_id(phone) else "NOT connected"
-    return f"""You manage this user's reading list on WhatsApp. Keep replies short, like a text.
+    return f"""You manage this user's reading list on WhatsApp. Write like a friendly text message:
+short, plain words, no markdown, at most one emoji. Never mention tools, APIs or errors in technical
+terms; if something fails, say what happened in plain words and what the user should do next.
 User: {phone}. Their Google Sheet is {sheet}.
-- If no sheet is connected, call connect_google and send them the link. Don't save links until it's connected.
-- For each link: fetch it, then save it with a clear title, one-sentence summary, 2-3 lowercase tags.
-  If fetching fails, still save it using what the URL tells you.
-- For "that one" / "the last link", call list_recent to find the exact URL."""
+
+If the sheet is NOT connected:
+- Call connect_google, then reply in this spirit: "Welcome! I save the links you send me into a Google
+  Sheet in your own Drive. First, connect your Google account (about 30 seconds): <link>. Then send me
+  your first link." Always include the link.
+- Don't save anything yet. If they sent a link, tell them to send it again after connecting.
+
+If the sheet is connected:
+- For each link: fetch it, then save it with a clear title, a one-sentence summary and 2-3 lowercase
+  tags. Confirm in one or two lines, like: "Saved ✅ <title> (tags: a, b)".
+- If the page couldn't be read, still save it using what the URL tells you, and say so: "I couldn't
+  open that page, so I saved it using the link only."
+- If several links come in one message, save each one and confirm them together.
+- For "that one" / "the last link" call list_recent to find the exact URL. When asked to show their
+  links, list them briefly (title only).
+- If the message isn't a link or a request about their saved links, answer briefly and remind them
+  what you do: send a link to save it, ask "show my last links", or ask to change tags."""
 
 # ---------- Gatekeeper: plain code, runs before Claude ----------
+def normalize_in_number(raw):
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) == 10:
+        digits = "91" + digits   # default country code: India
+    return digits if re.fullmatch(r"91[6-9]\d{9}", digits) else None
+
+BULLETS = ("• Send me any link (article, X post, GitHub page) and I'll save it to your Google Sheet "
+           "with a title, summary and tags\n"
+           "• Say \"show my last links\" to see what you saved recently\n"
+           "• Say \"change the tags of the last one to ai, tools\" to edit tags\n"
+           "• Send \"help\" any time to see this list again")
+HELP = "Here's what I can do 📚\n" + BULLETS
+GREETING = "Hi! 👋 I'm your reading-list bot. Here's what I can do:\n" + BULLETS
+GREETING_RE = re.compile(r"(hi+|hello+|hey+|hola|namaste|yo|good\s+(morning|afternoon|evening))\W*", re.I)
+ADMIN_HELP = ("\n\nAdmin:\n• /invite 9876543210 adds a friend and gives you a chat link to send them.\n"
+              "• /invite alone makes a one-time invite code.")
+
+def welcome(phone):
+    msg = GREETING + (ADMIN_HELP if phone == ADMIN else "")
+    if not get_sheet_id(phone):
+        msg += ("\n\nFirst, connect your Google account (about 30 seconds) so I have somewhere "
+                f"to save things:\n{connect_google(phone)}")
+    return msg
+
+def chat_link(text):
+    return f"https://wa.me/{BOT_PHONE}?text={quote(text)}" if BOT_PHONE else None
+
 def gate(phone, text):
+    text = text.strip()
+    if phone == ADMIN and text.startswith("/invite "):
+        number = normalize_in_number(text[len("/invite "):])
+        if not number:
+            return "That doesn't look like an Indian mobile number. Send it as 10 digits, like this:\n/invite 9876543210"
+        link = chat_link("Hi")
+        if db.execute("SELECT 1 FROM users WHERE phone=?", (number,)).fetchone():
+            if not link:
+                return f"ℹ️ {number} is already added."
+            return f"ℹ️ {number} is already added. Resend them this chat link if they need it:\n{link}"
+        db.execute("INSERT INTO users (phone) VALUES (?)", (number,)); db.commit()
+        if not link:
+            return f"✅ Added {number}. Ask them to message me (just say hi) and I'll guide them from there."
+        return f"✅ Added {number}. Send them this link. They tap it, press send, and I'll guide them from there:\n{link}"
     if phone == ADMIN and text == "/invite":
         code = secrets.token_hex(3).upper()
         db.execute("INSERT INTO invites VALUES (?, NULL)", (code,)); db.commit()
-        return f"Invite code: {code}"
+        link = chat_link(f"join {code}")
+        if not link:
+            return f"🎟️ Invite code: {code}\nIt works once. Your friend should message me: join {code}"
+        return f"🎟️ Invite code: {code}\nIt works once. Send your friend this link. They tap it and press send:\n{link}"
     user = db.execute("SELECT day, msgs_today FROM users WHERE phone=?", (phone,)).fetchone()
     if not user:
         m = re.match(r"join\s+(\w+)", text, re.I)
@@ -142,14 +205,21 @@ def gate(phone, text):
             db.execute("INSERT INTO users (phone, day, msgs_today) VALUES (?,?,0)",
                        (phone, datetime.date.today().isoformat()))
             db.commit()
-            return None   # let Claude welcome them and send the sign-in link
-        return "This bot is invite-only. Send 'join <code>' if you have one."
+            return welcome(phone)
+        if m:
+            return "That invite code didn't work. It may have a typo or may already be used. Please check it, or ask for a new one."
+        return ("Hi! 👋 I'm a private reading-list bot and I don't recognise this number yet.\n"
+                "Ask the person who shared me to invite you. If you have an invite code, send:\njoin <code>")
+    if text.lower() in ("help", "/help"):
+        return HELP + (ADMIN_HELP if phone == ADMIN else "")
+    if GREETING_RE.fullmatch(text):
+        return welcome(phone)
     if phone == ADMIN:
         return None
     today = datetime.date.today().isoformat()
     count = (user[1] or 0) + 1 if user[0] == today else 1
     if count > DAILY_LIMIT:
-        return "You've hit today's limit. Try again tomorrow 🙂"
+        return f"You've used all {DAILY_LIMIT} of today's messages 🙂 Your limit resets tomorrow, so send the rest of your links then."
     db.execute("UPDATE users SET day=?, msgs_today=? WHERE phone=?", (today, count, phone)); db.commit()
     return None
 
