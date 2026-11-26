@@ -2,6 +2,7 @@ import os, json, logging, sqlite3, gspread
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse, HTMLResponse
 from google_auth_oauthlib.flow import Flow
+from crypto import encrypt
 
 log = logging.getLogger("bot")
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
@@ -55,6 +56,7 @@ def callback(state: str, code: str = "", error: str = ""):
         f = flow(); f.code_verifier = verifier
         f.fetch_token(code=code)
         creds = f.credentials
+        creds_json = encrypt(creds.to_json())
         ss = gspread.authorize(creds).create("Reading List")          # created in THEIR Drive
         ss.sheet1.append_row(["Date", "Link", "Title", "Summary", "Tags"])
     except Exception:
@@ -62,7 +64,7 @@ def callback(state: str, code: str = "", error: str = ""):
         return page("Something went wrong",
                     "I couldn't finish connecting your Google account. Go back to WhatsApp and tap the "
                     "link again, or send me a message for a new one.", 500)
-    db.execute("UPDATE users SET sheet_id=?, creds=? WHERE phone=?", (ss.id, creds.to_json(), phone))
+    db.execute("UPDATE users SET sheet_id=?, creds=? WHERE phone=?", (ss.id, creds_json, phone))
     db.execute("INSERT OR IGNORE INTO used_tokens (token) VALUES (?)", (state,))
     db.execute("DELETE FROM pending WHERE token=?", (state,)); db.commit()
     return page("✅ You're all set!",

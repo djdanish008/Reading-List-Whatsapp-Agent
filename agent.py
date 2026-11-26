@@ -5,6 +5,8 @@ from anthropic import Anthropic
 from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
+from crypto import encrypt, load_creds_json, migrate_plaintext_creds
+from stop_handler import handle_disconnect
 
 load_dotenv()
 
@@ -26,6 +28,10 @@ DAILY_LIMIT = 5
 db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,)); db.commit()
 db.execute("""CREATE TABLE IF NOT EXISTS history
               (id INTEGER PRIMARY KEY, phone TEXT, role TEXT, text TEXT)""")
+if os.environ.get("FERNET_KEY"):
+    migrated = migrate_plaintext_creds(db)   # encrypts any leftover plaintext creds; safe to repeat
+    if migrated:
+        print(f"Encrypted {migrated} plaintext creds row(s)")
 
 def get_sheet_id(phone):
     row = db.execute("SELECT sheet_id FROM users WHERE phone=?", (phone,)).fetchone()
@@ -76,10 +82,10 @@ def _ws(phone):
     row = db.execute("SELECT sheet_id, creds FROM users WHERE phone=?", (phone,)).fetchone()
     if not row or not row[1]:
         raise ValueError("NO_SHEET")
-    creds = Credentials.from_authorized_user_info(json.loads(row[1]), SCOPES)
+    creds = Credentials.from_authorized_user_info(json.loads(load_creds_json(row[1])), SCOPES)
     if creds.expired:
         creds.refresh(Request())
-        db.execute("UPDATE users SET creds=? WHERE phone=?", (creds.to_json(), phone)); db.commit()
+        db.execute("UPDATE users SET creds=? WHERE phone=?", (encrypt(creds.to_json()), phone)); db.commit()
     return gspread.authorize(creds).open_by_key(row[0]).sheet1
 
 def save_to_sheet(phone, url, title, summary, tags):
@@ -157,7 +163,8 @@ BULLETS = ("• Send me any link (article, X post, GitHub page) and I'll save it
            "with a title, summary and tags\n"
            "• Say \"show my last links\" to see what you saved recently\n"
            "• Say \"change the tags of the last one to ai, tools\" to edit tags\n"
-           "• Send \"help\" any time to see this list again")
+           "• Send \"help\" any time to see this list again\n"
+           "• Send \"stop\" to disconnect and delete your data from me")
 HELP = "Here's what I can do 📚\n" + BULLETS
 GREETING = "Hi! 👋 I'm your reading-list bot. Here's what I can do:\n" + BULLETS
 GREETING_RE = re.compile(r"(hi+|hello+|hey+|hola|namaste|yo|good\s+(morning|afternoon|evening))\W*", re.I)
@@ -176,6 +183,13 @@ def chat_link(text):
 
 def gate(phone, text):
     text = text.strip()
+    if text.upper() in {"STOP", "DISCONNECT"}:
+        reply = handle_disconnect(phone, db)
+        db.execute("UPDATE invites SET used_by='removed' WHERE used_by=?", (phone,))   # don't keep the number
+        if phone == ADMIN:
+            db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,))
+        db.commit()
+        return reply
     if phone == ADMIN and text.startswith("/invite "):
         number = normalize_in_number(text[len("/invite "):])
         if not number:
