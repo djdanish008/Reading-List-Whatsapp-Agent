@@ -9,6 +9,7 @@ Thanks for your interest! This project is deliberately small so that it stays ea
   - generalising `/invite <number>` beyond Indian mobile numbers
   - a webhook rate limit and a persistent (not in-memory) duplicate-message filter
   - a key-rotation tool for `FERNET_KEY`
+  - researching [WhatsApp Business app coexistence](docs/roadmap.md#whatsapp-business-app-coexistence) (is it available to a self-hosting developer?)
 - **Add tests.** The `tests/` folder covers the webhook signature check and the SSRF protection. Missing, and a great first contribution: tests for `gate()` (invites, limits, help, greetings), the crypto helpers, `stop_handler`, and the OAuth callback (with Google and Meta mocked).
 - **Improve the docs.** If a step in [docs/](docs/) was unclear or out of date, fix it. Meta and Google change their consoles often.
 - **Report bugs** with the template in `.github/ISSUE_TEMPLATE`.

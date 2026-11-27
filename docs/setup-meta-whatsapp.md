@@ -95,6 +95,8 @@ Updating a phone number under *Business Settings* only changes contact details; 
 4. Set `WA_PHONE_NUMBER_ID` to the new number's ID and restart. If the number sits under a **different WABA**, repeat steps 3 (payment method), 4 (assign it to the system user) and 5.6 (`subscribed_apps`) for that account.
 5. Optional: set `BOT_PHONE` (digits only) so `/invite` can return a tap-to-chat link.
 
+> **Future option:** Meta's *coexistence* feature lets a WhatsApp **Business app** number also be connected to the Cloud API. It is not supported by this project yet; see the [roadmap](roadmap.md#whatsapp-business-app-coexistence).
+
 A real number has no 5-recipient limit. Replies within 24 hours of a user's message are free; messages the bot starts itself need approved templates (the bot never does this).
 
 ## Meta error codes you may meet

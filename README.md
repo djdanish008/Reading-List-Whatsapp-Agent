@@ -144,6 +144,10 @@ Run both before every deploy. `evals.py` checks the tool that reads the web, whi
 - **The Graph API version is hard-coded** (`v21.0` in `main.py`). Meta auto-upgrades old versions, but you may want to bump it.
 - **Web pages are untrusted input** for the model (prompt injection), and a few other trade-offs are listed in [SECURITY.md](SECURITY.md#known-limitations). Please read it before exposing the bot publicly.
 
+## Roadmap
+
+Ideas that are not implemented yet are recorded in [docs/roadmap.md](docs/roadmap.md). The main one is **WhatsApp Business app coexistence**: using an existing Business app number as the bot's number instead of a dedicated one. It is documented there as future scope, with requirements, open questions and what would have to change.
+
 ## Contributing
 
 Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
