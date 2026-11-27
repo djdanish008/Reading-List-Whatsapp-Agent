@@ -4,3 +4,4 @@ __pycache__/
 sa.json
 bot.db
 client_secret.json
+.pytest_cache/

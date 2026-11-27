@@ -7,6 +7,7 @@ from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from crypto import encrypt, load_creds_json, migrate_plaintext_creds
 from stop_handler import handle_disconnect
+from safe_fetch import fetch_text
 
 load_dotenv()
 
@@ -65,9 +66,7 @@ def fetch_page(url):
 
     # everything else: normal scrape
     try:
-        html = httpx.get(url, follow_redirects=True, timeout=15,
-                         headers={"User-Agent": "Mozilla/5.0"}).text
-        return BeautifulSoup(html, "html.parser").get_text(" ", strip=True)[:8000]
+        return BeautifulSoup(fetch_text(url), "html.parser").get_text(" ", strip=True)[:8000]
     except Exception as e:
         return f"ERROR: could not fetch page ({e})"
 

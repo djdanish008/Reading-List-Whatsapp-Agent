@@ -1,4 +1,4 @@
-import os, logging, httpx
+import os, json, hmac, hashlib, logging, httpx
 from fastapi import Request, Response, BackgroundTasks
 from auth_server import app          # reuse the same FastAPI app (login + callback routes)
 from agent import run
@@ -8,7 +8,12 @@ log = logging.getLogger("bot")
 VERIFY_TOKEN = os.environ["WA_VERIFY_TOKEN"]
 WA_TOKEN = os.environ["WA_ACCESS_TOKEN"]
 PHONE_ID = os.environ["WA_PHONE_NUMBER_ID"]
+APP_SECRET = os.environ["WA_APP_SECRET"]   # Meta app secret: App settings > Basic
 seen = set()   # WhatsApp sometimes delivers the same message twice
+
+def signature_ok(raw, header):
+    expected = "sha256=" + hmac.new(APP_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), header.encode("utf-8", "ignore"))
 
 @app.get("/webhook")
 def verify(request: Request):
@@ -19,7 +24,11 @@ def verify(request: Request):
 
 @app.post("/webhook")
 async def incoming(request: Request, bg: BackgroundTasks):
-    body = await request.json()
+    raw = await request.body()
+    if not signature_ok(raw, request.headers.get("X-Hub-Signature-256", "")):
+        log.warning("rejected webhook POST: missing or invalid X-Hub-Signature-256")
+        return Response(status_code=403)
+    body = json.loads(raw)
     for entry in body.get("entry", []):
         for change in entry.get("changes", []):
             for msg in change["value"].get("messages", []):
