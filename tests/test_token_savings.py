@@ -178,7 +178,7 @@ def test_other_tools_still_loop_back_to_the_model(user, monkeypatch):
     monkeypatch.setitem(agent.TOOLS, "list_recent", lambda phone, n=5: "[[1]]")
     fake = FakeClaude(tool_use("list_recent"), text("1. Your last link"))
     monkeypatch.setattr(agent, "claude", fake)
-    assert agent.run(user, "show my last links") == "1. Your last link"
+    assert agent.run(user, "which of my recent saves was about python") == "1. Your last link"
     assert len(fake.calls) == 2
 
 

@@ -14,8 +14,11 @@ A typical chat (illustrative):
 You     https://paulgraham.com/startupideas.html
 Bot     Saved ✅ How to Get Startup Ideas (tags: startups, ideas, essays)
 You     show my last links
-Bot     1. How to Get Startup Ideas
+Bot     Your last 2 links:
+        1. How to Get Startup Ideas
+           https://paulgraham.com/startupideas.html
         2. Attention Is All You Need
+           https://arxiv.org/abs/1706.03762
 You     change the tags of the last one to ai, papers
 Bot     Done, updated the tags ✅
 ```
@@ -93,7 +96,7 @@ Full step-by-step guides:
 |---|---|---|
 | Anyone invited | `hi` | Bulleted list of what the bot can do (plus a Google sign-in link if you are not connected yet) |
 | | a link | Saved to your sheet with title, summary and tags |
-| | `show my last links` | Lists recent saves |
+| | `show my last links` | Lists your recent saves with title and URL, newest first (also `show my last link`, `show my last 3 links`; no model call) |
 | | `change the tags of the last one to ai, tools` | Edits tags |
 | | `help` | Shows the list again |
 | | `stop` or `disconnect` | Revokes Google access and deletes your data from the bot (your sheet stays in your Drive) |

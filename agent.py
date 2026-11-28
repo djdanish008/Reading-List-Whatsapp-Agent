@@ -162,7 +162,7 @@ If the sheet is connected:
 - If the page couldn't be read, still call save_to_sheet using what the URL tells you.
 - If several links come in one message, call save_to_sheet for each one.
 - For "that one" / "the last link" call list_recent to find the exact URL. When asked to show their
-  links, list them briefly (title only).
+  links, list each one with its title and its URL.
 - If the message isn't a link or a request about their saved links, answer briefly and remind them
   what you do: send a link to save it, ask "show my last links", or ask to change tags."""
 
@@ -336,6 +336,37 @@ def save_links(phone, urls, usage):
         lines.append(f"I saved the first {MAX_LINKS_PER_MESSAGE} links. Send the rest in a new message.")
     return "\n".join(lines)
 
+# "show my last links" is answered from the sheet in code: exact, always includes the URL, no model call.
+SHOW_RE = re.compile(
+    r"(?:please\s+)?(?:(?:show|list|see|give|display|send)(?:\s+me)?\s+(?:(?:my|the)\s+)?"
+    r"(?:(?:last|latest|recent|saved)\s+)?(?:(\d{1,2})\s+)?"
+    r"|(?:(?:my|the)\s+)?(?:last|latest|recent)\s+(?:(\d{1,2})\s+)?)(links?)\s*[.!]?", re.I)
+DEFAULT_SHOWN, MAX_SHOWN = 5, 10
+
+def show_links(phone, text):
+    """The reply for a "show my last links" request, or None if the message is something else."""
+    m = SHOW_RE.fullmatch(text.strip())
+    if not m or not connected(phone):
+        return None
+    count = m.group(1) or m.group(2)
+    n = min(max(int(count), 1), MAX_SHOWN) if count else (1 if m.group(3).lower() == "link" else DEFAULT_SHOWN)
+    try:
+        rows = _ws(phone).get_all_values()[1:]
+    except Exception:
+        log.exception("could not read the sheet")
+        return "I couldn't read your sheet just now. Please try again in a moment. If it keeps happening, send \"stop\" and connect Google again."
+    rows = [r + [""] * (5 - len(r)) for r in rows if len(r) > 1 and r[1].strip()]
+    if not rows:
+        return "You haven't saved any links yet. Send me a link and I'll save it to your sheet."
+    latest = rows[-n:][::-1]                          # newest first
+    if len(latest) == 1:
+        _, url, title, summary, _ = latest[0]
+        return "\n".join(["Your last link:", title or url, url] + ([summary] if summary else []))
+    lines = [f"Your last {len(latest)} links:"]
+    for i, (_, url, title, _, _) in enumerate(latest, 1):
+        lines += [f"{i}. {title or url}", f"   {url}"]
+    return "\n".join(lines)
+
 def agent_reply(phone, text, usage):
     """Free-form requests: the model chooses tools. Returns (reply, path)."""
     messages = get_history(phone) + [{"role": "user", "content": text}]
@@ -385,7 +416,10 @@ def run(phone, text):
         return blocked
     usage = Usage()
     urls = bare_urls(text)
-    if urls and connected(phone):
+    shown = show_links(phone, text)
+    if shown is not None:
+        reply, path = shown, "show"
+    elif urls and connected(phone):
         reply, path = save_links(phone, urls, usage), "links"
     else:
         reply, path = agent_reply(phone, text, usage)

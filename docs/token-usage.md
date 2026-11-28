@@ -57,7 +57,7 @@ tokens path=links calls=2 input=2000 output=200 cache_read=0 cache_write=0
 
 | Field | Meaning |
 |---|---|
-| `path` | `links` (one-call path), `agent` (full loop), `agent-shortcut` (loop that ended with a code-built confirmation), `agent-guard` (the model claimed a save without making one, so code saved it) |
+| `path` | `show` ("show my last links", answered from the sheet in code, 0 model calls), `links` (one-call path), `agent` (full loop), `agent-shortcut` (loop that ended with a code-built confirmation), `agent-guard` (the model claimed a save without making one, so code saved it) |
 | `calls` | Number of model calls this message needed |
 | `input` / `output` | Tokens summed over those calls (`input` is the uncached remainder) |
 | `cache_read` / `cache_write` | Tokens read from or written to the prompt cache (always 0 today, see below) |
