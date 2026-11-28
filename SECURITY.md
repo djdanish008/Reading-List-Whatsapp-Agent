@@ -33,6 +33,7 @@ These protections are covered by automated tests (`pytest`, see `tests/`).
 | Google OAuth credentials | Fernet-encrypted |
 | Recent chat history (last messages) | Plain text, per phone number |
 | Daily message counter | Plain text |
+| Waitlist (`waitlist.phone`, request time) | Plain text; removed on approval, denial, `stop` or after 90 days |
 | Who invited whom (`users.invited_by`, `invites.created_by`) | Plain text; replaced by `removed` when the inviter sends `STOP` |
 
 The contents of the user's sheet live in their Google Drive, not in the bot's database.
@@ -50,7 +51,8 @@ These are real gaps or trade-offs, listed so you can decide whether they matter 
 7. **`FERNET_KEY` and `WA_APP_SECRET` are single points of failure.** If `FERNET_KEY` is lost, stored credentials are unreadable; if it leaks together with the database, credentials are exposed. There is no key rotation tool yet.
 8. **Meta access tokens expire** (system-user tokens can last about 60 days). Monitor delivery failures.
 9. **Invites form a tree.** Every connected user can invite others (`INVITE_LIMIT`, default 10), so access spreads by trust, not by approval. `MAX_USERS` (default 200) caps the total and therefore the cost; lower it, or `INVITE_LIMIT`, if you want tighter control. Who invited whom (`users.invited_by`) is personal data stored in plain text; it is replaced by `removed` when the inviter sends `STOP`, and a person's number is added to the database when they are invited, before they have said anything to the bot.
-10. **No rate limiting on the webhook itself** beyond the per-user daily message limit; put the app behind your host's protections if you expect abuse.
+10. **The waitlist stores the numbers of people who are not users yet.** They start the chat themselves and the list is capped (`WAITLIST_MAX`) and expires after 90 days, but your privacy policy should say so.
+11. **No rate limiting on the webhook itself** beyond the per-user daily message limit; put the app behind your host's protections if you expect abuse.
 
 ## Hardening checklist for operators
 

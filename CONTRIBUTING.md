@@ -6,7 +6,7 @@ Thanks for your interest! This project is deliberately small so that it stays ea
 
 - **Fix a documented limitation.** See the [limitations in the README](README.md#known-limitations) and [SECURITY.md](SECURITY.md#known-limitations). The most valuable are:
   - making the default country code and the Graph API version configurable
-  - generalising `/invite <number>` beyond Indian mobile numbers
+  - an optional default country code for bare numbers (today a bare 10-digit number means India)
   - a webhook rate limit and a persistent (not in-memory) duplicate-message filter
   - a key-rotation tool for `FERNET_KEY`
   - researching [WhatsApp Business app coexistence](docs/roadmap.md#whatsapp-business-app-coexistence) (is it available to a self-hosting developer?)

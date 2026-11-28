@@ -33,6 +33,12 @@ db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,)); db.commi
 db.execute("""CREATE TABLE IF NOT EXISTS history
               (id INTEGER PRIMARY KEY, phone TEXT, role TEXT, text TEXT)""")
 
+db.execute("""CREATE TABLE IF NOT EXISTS waitlist
+              (id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE, requested_at TEXT)""")
+WAITLIST_MAX = int(os.environ.get("WAITLIST_MAX", 100))   # people who can be waiting at once
+WAITLIST_DAYS = 90                                         # requests are deleted after this long
+notify = None   # main.py sets this to the WhatsApp sender: notify(phone, text). Best effort.
+
 def add_column(conn, table, column):
     """CREATE TABLE IF NOT EXISTS never adds columns to an existing table, so add them explicitly."""
     if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
@@ -197,26 +203,42 @@ If the sheet is connected:
   what you do: send a link to save it, ask "show my last links", or ask to change tags."""
 
 # ---------- Gatekeeper: plain code, runs before Claude ----------
-def normalize_in_number(raw):
+def normalize_number(raw):
+    """A phone number as digits with the country code (the form WhatsApp uses), or None if it isn't valid.
+    "+44 7911 123456" and "0044 7911 123456" are international. A bare 10-digit number means India
+    (a leading 0 is dropped). Other bare numbers must include their country code (11 to 15 digits)."""
+    raw = raw.strip()
     digits = re.sub(r"\D", "", raw)
-    if len(digits) == 11 and digits.startswith("0"):
-        digits = digits[1:]
-    if len(digits) == 10:
-        digits = "91" + digits   # default country code: India
-    return digits if re.fullmatch(r"91[6-9]\d{9}", digits) else None
+    explicit = raw.startswith("+")
+    if not explicit and digits.startswith("00"):          # "0044 ..." is the same as "+44 ..."
+        explicit, digits = True, digits[2:]
+    if not explicit:
+        if len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+        if len(digits) == 10:
+            digits = "91" + digits                       # a bare national number: India
+        elif len(digits) < 11:
+            return None                                  # too short to contain a country code
+    if digits.startswith("91") and not re.fullmatch(r"91[6-9]\d{9}", digits):
+        return None                                      # country code 91 is India: a 10-digit mobile follows
+    return digits if re.fullmatch(r"[1-9]\d{7,14}", digits) else None
+
+BAD_NUMBER = ("That doesn't look like a valid phone number. For India send 10 digits, like /invite 9876543210. "
+              "For any other country start with + and the country code, like /invite +44 7911 123456.")
 
 BULLETS = ("• Send me any link (article, X post, GitHub page) and I'll save it to your Google Sheet "
            "with a title, summary and tags\n"
            "• Say \"show my last links\" to see what you saved recently\n"
            "• Say \"change the tags of the last one to ai, tools\" to edit tags\n"
-           f"• Invite friends: send /invite 9876543210 (you can invite up to {INVITE_LIMIT})\n"
+           f"• Invite friends: send /invite 9876543210 (India) or /invite +44 7911 123456 (any country). You can invite up to {INVITE_LIMIT}\n"
            "• Send \"help\" any time to see this list again\n"
            "• Send \"stop\" to disconnect and delete your data from me")
 HELP = "Here's what I can do 📚\n" + BULLETS
 GREETING = "Hi! 👋 I'm your reading-list bot. Here's what I can do:\n" + BULLETS
 GREETING_RE = re.compile(r"(hi+|hello+|hey+|hola|namaste|yo|good\s+(morning|afternoon|evening))\W*", re.I)
-ADMIN_HELP = ("\n\nAdmin: you can invite without limit.\n• /invite 9876543210 adds a friend and gives you a chat link to send them.\n"
-              "• /invite alone makes a one-time invite code.")
+ADMIN_HELP = ("\n\nAdmin: you can invite without limit.\n• /invite 9876543210 (India) or /invite +44 7911 123456 (any country) adds a friend and gives you a chat link to send them.\n"
+              "• /invite alone makes a one-time invite code.\n"
+              "• /requests shows people waiting for an invite. /approve <id or all> lets them in, /deny <id or all> turns them away.")
 
 def welcome(phone):
     msg = GREETING + (ADMIN_HELP if phone == ADMIN else "")
@@ -227,6 +249,90 @@ def welcome(phone):
 
 def chat_link(text):
     return f"https://wa.me/{BOT_PHONE}?text={quote(text)}" if BOT_PHONE else None
+
+WELCOME_APPROVED = ("You're in! 🎉 I save the links you send me to a Google Sheet in your own Drive. "
+                    "Say hi to get started.")
+DENIED = ("Sorry, I can't add you right now. If someone who uses me invites you, you can still join that way.")
+REQUEST_RE = re.compile(r"/?request(?:\s+(?:an\s+)?invite)?[.!]?", re.I)
+
+def tell(phone, text):
+    """A WhatsApp message to someone who has not just written to us. It only goes through while WhatsApp's
+    24-hour window from their last message is open; otherwise it fails quietly."""
+    if notify:
+        try:
+            notify(phone, text)
+        except Exception:
+            log.exception("could not send a notification")
+
+def purge_old_requests():
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=WAITLIST_DAYS)
+    db.execute("DELETE FROM waitlist WHERE requested_at < ?", (cutoff.isoformat(timespec="seconds"),)); db.commit()
+
+def handle_request(phone):
+    """A stranger asks to be put on the waitlist."""
+    purge_old_requests()
+    if db.execute("SELECT 1 FROM waitlist WHERE phone=?", (phone,)).fetchone():
+        return "You're already on the waitlist. I'll message you here if you're approved."
+    if db.execute("SELECT COUNT(*) FROM waitlist").fetchone()[0] >= WAITLIST_MAX:
+        return "The waitlist is full right now. Please try again later."
+    db.execute("INSERT INTO waitlist (phone, requested_at) VALUES (?, ?)",
+               (phone, datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))); db.commit()
+    return ("You're on the waitlist ✅ If you're approved, I'll message you here. If you don't hear from me, "
+            "say hi again in a few days. If you know someone who uses me, they can also invite you.")
+
+def ago(iso):
+    seconds = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(iso)).total_seconds()
+    days, hours = int(seconds // 86400), int(seconds // 3600)
+    return f"{days} day{'s' if days != 1 else ''} ago" if days else f"{hours} hour{'s' if hours != 1 else ''} ago" if hours else "just now"
+
+def find_requests(arg):
+    arg = arg.strip()
+    if arg.lower() == "all":
+        return db.execute("SELECT id, phone FROM waitlist ORDER BY id").fetchall()
+    m = re.fullmatch(r"#?(\d{1,6})", arg)
+    if m:
+        return db.execute("SELECT id, phone FROM waitlist WHERE id=?", (int(m.group(1)),)).fetchall()
+    number = normalize_number(arg) if arg else None
+    return db.execute("SELECT id, phone FROM waitlist WHERE phone=?", (number,)).fetchall() if number else []
+
+def handle_waitlist_admin(text):
+    """/requests, /approve, /deny (admin only). None if the text is none of these."""
+    command, _, arg = text.partition(" ")
+    command = command.lower()
+    if command not in ("/requests", "/approve", "/deny"):
+        return None
+    purge_old_requests()
+    if command == "/requests":
+        total = db.execute("SELECT COUNT(*) FROM waitlist").fetchone()[0]
+        if not total:
+            return "No one is on the waitlist."
+        rows = db.execute("SELECT id, phone, requested_at FROM waitlist ORDER BY id LIMIT 20").fetchall()
+        lines = [f"Waitlist ({total}), oldest first:"] + [f"#{i}  +{n}  ({ago(t)})" for i, n, t in rows]
+        if total > len(rows):
+            lines.append(f"…and {total - len(rows)} more.")
+        return "\n".join(lines + ["Let someone in with /approve <id> (or /approve all). Turn one away with /deny <id>."])
+    if not arg.strip():
+        return f"Tell me who: {command} <id>, {command} <number>, or {command} all. Send /requests to see the list."
+    rows = find_requests(arg)
+    if not rows:
+        return "I couldn't find that request. Send /requests to see the list."
+    done, full = [], False
+    for request_id, number in rows:
+        if command == "/approve":
+            if user_count() >= MAX_USERS and not db.execute("SELECT 1 FROM users WHERE phone=?", (number,)).fetchone():
+                full = True
+                break
+            db.execute("INSERT OR IGNORE INTO users (phone, invited_by) VALUES (?, ?)", (number, ADMIN))
+        db.execute("DELETE FROM waitlist WHERE id=?", (request_id,)); db.commit()
+        tell(number, WELCOME_APPROVED if command == "/approve" else DENIED)
+        done.append(number)
+    verb = "Approved" if command == "/approve" else "Removed"
+    reply = (f"✅ {verb} +{done[0]}." if len(done) == 1 else f"✅ {verb} {len(done)} people.") if done else ""
+    if command == "/approve" and done:
+        reply += " I've sent a message if WhatsApp allows it; otherwise they're in the next time they say hi."
+    if full:
+        reply = (reply + "\n" if reply else "") + f"{FULL_MESSAGE} {len(rows) - len(done)} still waiting."
+    return reply
 
 def user_count():
     return db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -255,25 +361,26 @@ def handle_invite(phone, text):
             return f"To invite friends, first connect your Google account (about 30 seconds):\n{connect_google(phone)}"
     number = None
     if text != "/invite":
-        number = normalize_in_number(text[len("/invite "):])
+        number = normalize_number(text[len("/invite "):])
         if not number:
-            return "That doesn't look like an Indian mobile number. Send it as 10 digits, like this:\n/invite 9876543210"
+            return BAD_NUMBER
         if db.execute("SELECT 1 FROM users WHERE phone=?", (number,)).fetchone():    # no invite is used up
             link = chat_link("Hi")
             if not link:
-                return f"ℹ️ {number} is already added."
-            return f"ℹ️ {number} is already added. Resend them this chat link if they need it:\n{link}"
+                return f"ℹ️ +{number} is already added."
+            return f"ℹ️ +{number} is already added. Resend them this chat link if they need it:\n{link}"
     if phone != ADMIN and invites_used(phone) >= INVITE_LIMIT:
         return f"You've used all {INVITE_LIMIT} of your invites 🙂"
     if user_count() >= MAX_USERS:
         return FULL_MESSAGE
     if number:
-        db.execute("INSERT INTO users (phone, invited_by) VALUES (?, ?)", (number, phone)); db.commit()
+        db.execute("INSERT INTO users (phone, invited_by) VALUES (?, ?)", (number, phone))
+        db.execute("DELETE FROM waitlist WHERE phone=?", (number,)); db.commit()
         link = chat_link("Hi")
         if not link:
-            reply = f"✅ Added {number}. Ask them to message me (just say hi) and I'll guide them from there."
+            reply = f"✅ Added +{number}. Ask them to message me (just say hi) and I'll guide them from there."
         else:
-            reply = f"✅ Added {number}. Send them this link. They tap it, press send, and I'll guide them from there:\n{link}"
+            reply = f"✅ Added +{number}. Send them this link. They tap it, press send, and I'll guide them from there:\n{link}"
     else:
         code = secrets.token_hex(3).upper()
         db.execute("INSERT INTO invites (code, used_by, created_by) VALUES (?, NULL, ?)", (code, phone)); db.commit()
@@ -287,7 +394,11 @@ def handle_invite(phone, text):
 def gate(phone, text):
     text = text.strip()
     if text.upper() in {"STOP", "DISCONNECT"}:
+        was_user = bool(db.execute("SELECT 1 FROM users WHERE phone=?", (phone,)).fetchone())
+        was_waiting = db.execute("DELETE FROM waitlist WHERE phone=?", (phone,)).rowcount > 0
         reply = handle_disconnect(phone, db)
+        if was_waiting and not was_user:
+            reply = "Done. I've removed you from the waitlist, and nothing else is stored for this number."
         db.execute("UPDATE invites SET used_by='removed' WHERE used_by=?", (phone,))   # don't keep the number
         db.execute("UPDATE invites SET created_by='removed' WHERE created_by=? AND used_by IS NOT NULL", (phone,))
         db.execute("DELETE FROM invites WHERE created_by=? AND used_by IS NULL", (phone,))   # their unused codes die with them
@@ -296,6 +407,10 @@ def gate(phone, text):
             db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,))
         db.commit()
         return reply
+    if phone == ADMIN:
+        reply = handle_waitlist_admin(text)
+        if reply is not None:
+            return reply
     if text == "/invite" or text.startswith("/invite "):
         reply = handle_invite(phone, text)
         if reply is not None:
@@ -311,12 +426,16 @@ def gate(phone, text):
             db.execute("UPDATE invites SET used_by=? WHERE code=?", (phone, m.group(1).upper()))
             db.execute("INSERT INTO users (phone, day, msgs_today, invited_by) VALUES (?,?,0,?)",
                        (phone, datetime.date.today().isoformat(), invite[0]))
+            db.execute("DELETE FROM waitlist WHERE phone=?", (phone,))
             db.commit()
             return welcome(phone)
         if m:
             return "That invite code didn't work. It may have a typo or may already be used. Please check it, or ask for a new one."
+        if REQUEST_RE.fullmatch(text):
+            return handle_request(phone)
         return ("Hi! 👋 I'm a private reading-list bot and I don't recognise this number yet.\n"
-                "Ask the person who shared me to invite you. If you have an invite code, send:\njoin <code>")
+                "Ask the person who shared me to invite you. If you have an invite code, send:\njoin <code>\n"
+                "No invite? Send \"request\" and I'll put you on the waitlist.")
     if text.lower() in ("help", "/help"):
         return HELP + (ADMIN_HELP if phone == ADMIN else "")
     if GREETING_RE.fullmatch(text):

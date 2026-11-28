@@ -1,6 +1,7 @@
 import os, json, hmac, hashlib, logging, httpx
 from fastapi import Request, Response, BackgroundTasks
 from auth_server import app          # reuse the same FastAPI app (login + callback routes)
+import agent
 from agent import run
 
 logging.basicConfig(level=logging.INFO)
@@ -62,3 +63,5 @@ def send(phone, reply):
                headers={"Authorization": f"Bearer {WA_TOKEN}"},
                json={"messaging_product": "whatsapp", "to": phone,
                      "type": "text", "text": {"body": reply[:4000]}}, timeout=15)
+
+agent.notify = send   # lets the agent message people it approves from the waitlist

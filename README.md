@@ -28,7 +28,7 @@ Bot     Done, updated the tags ✅
 - **Save links from WhatsApp.** Articles, GitHub pages and **X/Twitter posts** (read through the public oEmbed endpoint instead of scraping).
 - **Your data stays yours.** Each user signs in with their own Google account. The bot creates *one* sheet with the `drive.file` scope and can only touch files it created. It never sees the rest of your Drive.
 - **Agent with tools.** Claude calls `fetch_page`, `save_to_sheet`, `list_recent`, `update_tags` and `connect_google`; the code around it decides what is allowed.
-- **Invite-only, with limits.** The admin adds people by phone number or one-time code, and every connected user can invite up to 10 more (`INVITE_LIMIT`). A total-user cap (`MAX_USERS`, default 200) and a daily message limit (`DAILY_LIMIT`, default 10) keep costs predictable. Strangers get a polite refusal.
+- **Invite-only, with limits.** The admin adds people by phone number or one-time code, and every connected user can invite up to 10 more (`INVITE_LIMIT`). A total-user cap (`MAX_USERS`, default 200) and a daily message limit (`DAILY_LIMIT`, default 10) keep costs predictable. Strangers who have no invite can send `request` to join a waitlist, and the admin approves or denies them.
 - **A deterministic "gate" before the model.** Help, greetings, invites, `STOP` and daily limits are plain code: cheap, predictable and impossible to talk the model out of.
 - **Privacy built in.** OAuth tokens are Fernet-encrypted at rest. Sending `STOP` revokes the Google token and deletes the user's rows.
 - **Friendly UX.** Self-explanatory messages at every step, tap-to-chat invite links, clear Google sign-in pages.
@@ -100,9 +100,11 @@ Full step-by-step guides:
 | | `change the tags of the last one to ai, tools` | Edits tags |
 | | `help` | Shows the list again |
 | | `stop` or `disconnect` | Revokes Google access and deletes your data from the bot (your sheet stays in your Drive) |
-| Connected users | `/invite 9876543210` | Adds a friend by number and returns a `wa.me` chat link to send them; says how many invites you have left (10 each) |
+| Connected users | `/invite 9876543210` or `/invite +44 7911 123456` | Adds a friend by number (India without a prefix, any country with `+` and the country code) and returns a `wa.me` chat link to send them; says how many invites you have left (10 each) |
 | Connected users | `/invite` | Creates a one-time code and a chat link containing it (also uses one invite) |
 | Admin | the same two commands | No invite limit |
+| Admin | `/requests`, `/approve <id or all>`, `/deny <id or all>` | Manage the waitlist: list who is waiting (oldest first, with stable ids), let people in, or turn them away. Approved people are messaged if WhatsApp allows it |
+| Anyone without an invite | `request` | Joins the waitlist (one entry per number, deleted after approval, denial, `stop` or 90 days) |
 | New person | `join <code>` | Joins using an invite code |
 
 ## Privacy and security
@@ -142,7 +144,7 @@ Run both before every deploy. `evals.py` checks the tool that reads the web, whi
 
 ## Known limitations
 
-- **Invites assume Indian mobile numbers.** `/invite 9876543210` adds `+91` automatically and rejects other formats. Use `/invite` (code) for other countries or generalise `normalize_in_number` in `agent.py`.
+- **Invites by number work worldwide, with one default.** `/invite +44 7911 123456` (any country, with `+` and the country code) or `/invite 9876543210` (a bare 10-digit number is read as India). A foreign number typed without its country code can therefore be misread as Indian, which is why the confirmation shows the full `+` number. The code form (`/invite` alone) avoids number matching altogether.
 - **Single process only.** The duplicate-message filter is in memory and SQLite is a local file, so run exactly one instance.
 - **Invites form a tree.** Everyone connected can invite others, so growth is only bounded by `INVITE_LIMIT` and the `MAX_USERS` cap. Lower either if you want tighter control.
 - **The Graph API version is hard-coded** (`v21.0` in `main.py`). Meta auto-upgrades old versions, but you may want to bump it.

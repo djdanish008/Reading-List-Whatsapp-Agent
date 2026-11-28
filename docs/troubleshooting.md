@@ -19,6 +19,18 @@ Find your symptom, then the likely cause. Most problems are configuration, not c
 | `131031` | Business Account locked | [Check health](setup-meta-whatsapp.md#check-account-health-read-only): payment method, verification, business info, or app under the wrong portfolio |
 | `131030` | Recipient not in allowed list | Add the number under API Setup, Manage phone number list |
 
+## Someone I approved from the waitlist was not told
+
+WhatsApp only lets the bot message a person first within 24 hours of *their* last message to it. If you approve after that, the welcome fails quietly (you will see a failed status event with an error about the 24-hour window). The person is already approved: the next time they say hi, the bot recognises them. You can tell them yourself, or ask them to say hi again.
+
+## An invited friend is told the bot is invite-only
+
+`/invite <number>` stores the number in the form WhatsApp reports for the sender: digits with the country code, no `+`. The friend is then told "invite-only" if that form differs from what was typed. Common causes:
+
+- **A foreign number typed without `+` and its country code.** A bare 10-digit number is read as Indian (`+91`). The confirmation shows the full number (`✅ Added +91...`); if the country code is wrong, ask for the right number and invite again with `+<country code> <number>`.
+- **A country where WhatsApp uses a slightly different digit form** than the number people dial (it has differed for some Mexican and Argentine numbers, for example). Use the code form instead: send `/invite` alone and give your friend the link or code, which does not depend on number matching.
+- The friend writes from a different number than the one you invited.
+
 ## Webhook POSTs are rejected (403)
 
 Every `POST /webhook` must carry Meta's `X-Hub-Signature-256` header, computed with your app secret. The log shows `rejected webhook POST: missing or invalid X-Hub-Signature-256`, and Meta sees a 403.
@@ -71,7 +83,7 @@ Older versions could do this: the model sometimes wrote "Saved ✅ ..." without 
 - **X/Twitter posts** use the public oEmbed endpoint, which only works for public posts. Deleted or private posts return an error and are saved from the URL alone.
 - **"that address is not allowed", "that port is not allowed", "only http and https links are supported", "that link is not a web page".** The page fetcher refuses internal addresses, non-standard ports, other URL types and non-text content (PDFs, images) on purpose; see [SECURITY.md](../SECURITY.md). The link is still saved, from its URL alone.
 - **"the site answered with an error (HTTP 4xx/5xx)".** The site refused the request or the page does not exist.
-- **Very long pages** are cut off at 2 MB, and only the first 8000 characters of text go to the model.
+- **Very long pages** are cut off at 2 MB, and only the title, description and the first 3,000 characters of the main text go to the model.
 - **Wrong tags.** Tags come from the model; adjust the system prompt in `agent.py` and run `python evals.py` plus a few manual checks.
 
 ## Local development

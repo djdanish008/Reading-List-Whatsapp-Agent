@@ -10,7 +10,7 @@ _ids = itertools.count(1)
 
 
 def new_phone():
-    """A distinct, valid Indian mobile number (with country code)."""
+    """A distinct, valid mobile number with country code (India)."""
     return "91" + str(9000000000 + next(_ids))
 
 
@@ -36,14 +36,14 @@ def test_defaults():
 
 
 def test_the_help_text_mentions_inviting():
-    assert "/invite 9876543210" in agent.HELP and "up to 10" in agent.HELP
+    assert "/invite 9876543210" in agent.HELP and "+44 7911 123456" in agent.HELP and "up to 10" in agent.HELP
 
 
 # ---------- who can invite, and how many ----------
 def test_a_connected_user_can_invite_by_number():
     inviter = make_user()
     number, reply = invite_number(inviter)
-    assert reply.startswith("✅ Added 91") and "You have 9 invites left." in reply
+    assert reply.startswith("✅ Added +91") and "You have 9 invites left." in reply
     assert row("users", "phone", "91" + number, "invited_by")[0] == inviter
 
 
@@ -129,7 +129,7 @@ def test_the_admin_is_unlimited_and_sees_no_counter():
 
 def test_bad_numbers_are_rejected_without_using_an_invite():
     inviter = make_user()
-    assert "doesn't look like an Indian mobile number" in agent.gate(inviter, "/invite 12345")
+    assert agent.gate(inviter, "/invite 12345") == agent.BAD_NUMBER
     assert agent.invites_used(inviter) == 0
 
 

@@ -68,11 +68,12 @@ Key points:
 Order matters. Each step either returns a reply (the model is never called) or falls through:
 
 1. `STOP` / `DISCONNECT`: revoke and delete (works for anyone, even strangers).
-2. `/invite <number>` and `/invite`: the admin without limits; any **connected** user up to `INVITE_LIMIT` invites. Refused when `MAX_USERS` is reached. Users who have not connected Google are asked to do that first; strangers fall through to the invite-only reply.
-3. Unknown number: `join <code>` with a valid unused code creates the user and sends a welcome; anything else gets a polite "invite-only" reply.
-4. Known user: `help`, or a greeting like `hi`, returns the bulleted list of abilities (plus a sign-in link if not connected).
-5. Daily message limit (`DAILY_LIMIT`; admin is exempt).
-6. Otherwise, fall through to the agent.
+2. `/invite <number>` (India as 10 digits, or any country as `+<country code> <number>`) and `/invite`: the admin without limits; any **connected** user up to `INVITE_LIMIT` invites. Refused when `MAX_USERS` is reached. Users who have not connected Google are asked to do that first; strangers fall through to the invite-only reply.
+3. Admin only: `/requests`, `/approve <id|number|all>`, `/deny <id|number|all>` (the waitlist).
+4. Unknown number: `join <code>` with a valid unused code creates the user and sends a welcome; `request` puts them on the waitlist; anything else gets a polite "invite-only" reply that explains both.
+5. Known user: `help`, or a greeting like `hi`, returns the bulleted list of abilities (plus a sign-in link if not connected).
+6. Daily message limit (`DAILY_LIMIT`; admin is exempt).
+7. Otherwise, fall through to the agent.
 
 **Why a gate instead of prompting the model?** It is cheaper (no model call for greetings), consistent (the help text is always the same), and safe: access control and deletion should never depend on a model following instructions.
 
@@ -127,10 +128,13 @@ Design choices:
 | `users` | `phone` (PK), `sheet_id`, `creds`, `msgs_today`, `day`, `invited_by` | Who may use the bot; their sheet; **encrypted** credentials; daily message count; who invited them (`removed` after the inviter sends `STOP`) |
 | `invites` | `code` (PK), `used_by`, `created_by` | One-time invite codes. `used_by` is `NULL` while unused, the phone while used, `removed` after that user sends `STOP`. `created_by` is who made the code; unused codes are deleted when their creator sends `STOP` |
 | `pending` | `token` (PK), `phone`, `verifier` | In-flight Google sign-ins |
+| `waitlist` | `id` (autoincrement), `phone` (unique), `requested_at` | People who asked for an invite. Removed on approval, denial, `stop`, when they get in another way, and automatically after 90 days |
 | `used_tokens` | `token` (PK) | Completed sign-in tokens (for the "already connected" page) |
 | `history` | `id`, `phone`, `role`, `text` | Recent conversation (last 6 messages are sent to the model) |
 
 Tables are created automatically at startup, and columns added in later versions (`invited_by`, `created_by`) are added to an existing database automatically (SQLite's `CREATE TABLE IF NOT EXISTS` never adds columns, so the code checks and runs `ALTER TABLE`).
+
+**The waitlist.** A stranger sends `request`; the admin sees `/requests` (oldest first, each with a stable `#id`) and answers with `/approve` or `/deny`. Approving adds the person as a user invited by the admin (subject to `MAX_USERS`) and sends them a welcome. WhatsApp only lets the bot message someone first within 24 hours of *their* last message, so that notification is best effort (`agent.notify`, wired to the WhatsApp sender in `main.py`); otherwise the person is simply recognised the next time they say hi.
 
 Invites used by a person = people they brought in (`users.invited_by`) plus unused codes they created. A redeemed code therefore counts once, and when an invitee leaves, the inviter gets the slot back. Credentials are stored as Fernet tokens (they start with `gAAAAA`). On startup, if `FERNET_KEY` is set, any leftover plaintext credentials are encrypted automatically.
 

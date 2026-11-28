@@ -27,6 +27,7 @@ Names are case-sensitive. Values must not have quotes or trailing spaces.
 | `MODEL` | `claude-haiku-4-5` | The Claude model used by the agent. |
 | `DAILY_LIMIT` | `10` | Messages each user may send per day. The admin is exempt. |
 | `INVITE_LIMIT` | `10` | People each user may invite (numbers added plus unused codes). The admin is exempt. |
+| `WAITLIST_MAX` | `100` | People who can be waiting for an invite at once. Further requests are told the list is full. |
 | `MAX_USERS` | `200` | Total users allowed, including the admin. When reached, `/invite` and `join <code>` are refused with "I'm full for now". Protects your Claude bill. |
 
 ## Things that are constants in code (for now)
@@ -39,6 +40,7 @@ Names are case-sensitive. Values must not have quotes or trailing spaces.
 | Links shown by "show my last links" | `agent.py` `DEFAULT_SHOWN` / `MAX_SHOWN` | 5 by default, at most 10 |
 | Sheet size above which only the last rows are read | `agent.py` `BIG_SHEET_ROWS` | 1000 grid rows |
 | Page download limits | `safe_fetch.py` | 2 MB, 20 s overall, 5 redirects, ports 80/443 only, text content only |
+| Waitlist request lifetime | `agent.py` `WAITLIST_DAYS` | 90 days, then deleted |
 | History sent to the model | `agent.py` `get_history` | last 6 messages |
 | OAuth scope | `agent.py` `SCOPES` | `drive.file` only |
 
