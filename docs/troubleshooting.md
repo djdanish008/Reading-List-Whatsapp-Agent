@@ -61,6 +61,10 @@ The agent raised an exception. Look at the logs for `agent failed` and the trace
 | Sign-in works but the next save fails | Sheets or Drive API not enabled, or `FERNET_KEY` changed | Enable the APIs; restore the original key |
 | Everyone has to sign in again after a deploy | Database not on a persistent volume, or `FERNET_KEY` changed | [Add a volume and set `DB_PATH`](deploy-railway.md#4-add-a-volume-so-data-survives-deploys); keep the key stable |
 
+## The bot said "Saved" but the link is not in the sheet
+
+Older versions could do this: the model sometimes wrote "Saved ✅ ..." without calling the save tool. Current versions save in code (bare links) and verify claims (agent path); see [token-usage.md](token-usage.md#reliability-finding-the-old-loop-could-claim-a-save-that-never-happened). If it still happens, look for `model claimed a save without calling save_to_sheet` in the logs, and for `saving a link failed` (a Google or sheet error). Links saved while an old version was running may be missing; compare your chat with the sheet and resend any that are absent.
+
 ## Saved links look wrong
 
 - **Empty or odd summaries.** Some sites block scrapers or render content with JavaScript, so the fetched text is nearly empty. The bot says it could not read the page and saves the link with a guessed title.

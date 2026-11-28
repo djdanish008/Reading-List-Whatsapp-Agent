@@ -32,7 +32,8 @@ Names are case-sensitive. Values must not have quotes or trailing spaces.
 |---|---|---|
 | `DAILY_LIMIT` | `agent.py` | `5` messages per user per day (admin exempt) |
 | Graph API version | `main.py` | `v21.0` |
-| Page text sent to the model | `agent.py` `fetch_page` | first 8000 characters |
+| Page text sent to the model | `agent.py` `PAGE_CHARS` | 3000 characters of title, description and main content |
+| Links saved per message | `agent.py` `MAX_LINKS_PER_MESSAGE` | 5 |
 | Page download limits | `safe_fetch.py` | 2 MB, 20 s overall, 5 redirects, ports 80/443 only, text content only |
 | History sent to the model | `agent.py` `get_history` | last 6 messages |
 | OAuth scope | `agent.py` `SCOPES` | `drive.file` only |

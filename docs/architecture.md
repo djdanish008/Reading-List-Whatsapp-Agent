@@ -58,7 +58,10 @@ Key points:
 
 - **Acknowledge fast, work later.** Meta expects a quick `200`. The webhook returns immediately and does the slow work (page fetch, Claude calls) in a FastAPI background task. Duplicate deliveries are dropped using an in-memory set of message IDs.
 - **The gate runs first.** Anything that can be decided by plain code is decided before any model call.
-- **The agent loop** calls Claude with the tool definitions, executes any `tool_use` blocks, feeds the results back, and repeats until the model stops asking for tools. Only the final text is stored in history and sent to the user.
+- **Two paths after the gate.** A message that is *only* links (optionally with filler like "save this") takes the **one-call path**: code fetches each page, the model is called once with a forced `record_link` tool call (title, summary, tags), code saves the row and writes the confirmation. Anything else (questions, tag requests, users without a sheet) goes to the **agent loop**. See [token-usage.md](token-usage.md).
+- **The agent loop** calls Claude with the tool definitions, executes any `tool_use` blocks, feeds the results back, and repeats until the model stops asking for tools. If the only tools used were `save_to_sheet` / `update_tags` and they succeeded, the loop ends there with a confirmation built in code (no extra model call). Only the final text is stored in history and sent to the user.
+- **Claims are verified.** If the model's reply says "Saved" but no save happened, the bot saves the links in code. A model's text is never the only evidence that an action took place.
+- **Usage logging.** After every message, one line records the path, number of model calls and token counts (no personal data).
 
 ## The gate (`agent.py: gate`)
 
@@ -77,7 +80,7 @@ Order matters. Each step either returns a reply (the model is never called) or f
 
 | Tool | Does | Notes |
 |---|---|---|
-| `fetch_page(url)` | Downloads a page and returns up to 8000 characters of text. For `x.com` / `twitter.com` status URLs it calls the public oEmbed endpoint instead | Goes through `safe_fetch.py`: public addresses only, validated on every redirect, size/time capped. Errors are returned as text so the model can say so and still save the link |
+| `fetch_page(url)` | Downloads a page and returns its title, description and main text, capped at 3000 characters. For `x.com` / `twitter.com` status URLs it calls the public oEmbed endpoint instead | Goes through `safe_fetch.py`: public addresses only, validated on every redirect, size/time capped. Errors are returned as text so the model can say so and still save the link |
 | `connect_google()` | Creates a one-time token and returns `BASE_URL/login/<token>` | |
 | `save_to_sheet(url, title, summary, tags)` | Appends a row: date, link, title, summary, tags | Uses the caller's own credentials |
 | `list_recent(n)` | Returns the last `n` rows | Lets the model resolve "the last one" |

@@ -40,7 +40,7 @@ The contents of the user's sheet live in their Google Drive, not in the bot's da
 
 These are real gaps or trade-offs, listed so you can decide whether they matter for your deployment. Fixes are welcome as pull requests.
 
-1. **Prompt injection from web pages.** Fetched page text goes to the model. A hostile page can try to steer it. The blast radius is small by design (tools only act on the caller's own sheet, and `drive.file` limits what that can reach), but summaries and tags can be manipulated, and a page can try to make the model save or retag links.
+1. **Prompt injection from web pages.** Fetched page text goes to the model. A hostile page can try to steer it. The blast radius is small by design (tools only act on the caller's own sheet, and `drive.file` limits what that can reach), but summaries and tags can be manipulated. For messages that are just links, the model only gets a forced `record_link` tool (title, summary, tags), so it cannot call other tools at all; in the full agent loop a page can still try to make the model save or retag links.
 2. **The fetcher only protects the bot's own server.** It does not stop users from having the bot read public pages they should not (for example internal sites that are reachable from the public internet), and it cannot judge page content.
 3. **Residual SSRF edge cases.** The check treats the *resolved address* as the truth. Environments with unusual network translation (for example a NAT64 gateway that maps IPv6 prefixes onto private IPv4 networks) are not specially handled. If you run on such a network, add an egress firewall as well.
 4. **Single process only.** The duplicate-message filter is in memory and SQLite is a local file. Do not run multiple instances.
