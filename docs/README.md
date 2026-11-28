@@ -10,6 +10,7 @@
 | [Configuration reference](configuration.md) | Look up an environment variable |
 | [Token usage and cost](token-usage.md) | Understand what each saved link costs, how to measure it, and why prompt caching is off |
 | [Troubleshooting](troubleshooting.md) | Fix an error you are seeing |
+| [Railway template](railway-template.md) | Publish the one-click Deploy button (maintainers) |
 | [Roadmap and future scope](roadmap.md) | See what is not implemented yet, such as WhatsApp Business app coexistence |
 
 Start with the [project README](../README.md) for an overview.

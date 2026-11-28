@@ -7,7 +7,7 @@ from crypto import encrypt
 log = logging.getLogger("bot")
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 REDIRECT = os.environ["BASE_URL"] + "/oauth/callback"
-db = sqlite3.connect(os.environ.get("DB_PATH", "bot.db"), check_same_thread=False)
+db = sqlite3.connect(os.environ.get("DB_PATH") or "bot.db", check_same_thread=False)
 db.execute("CREATE TABLE IF NOT EXISTS used_tokens (token TEXT PRIMARY KEY)"); db.commit()
 app = FastAPI()
 

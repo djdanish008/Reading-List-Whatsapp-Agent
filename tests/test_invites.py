@@ -204,3 +204,22 @@ def test_columns_are_added_to_an_old_database_once():
     assert "invited_by" in [r[1] for r in old.execute("PRAGMA table_info(users)")]
     assert "created_by" in [r[1] for r in old.execute("PRAGMA table_info(invites)")]
     assert old.execute("SELECT invited_by FROM users").fetchone() == (None,)         # existing rows are kept
+
+
+# ---------- blank optional settings count as unset ----------
+@pytest.mark.parametrize("name", ["DAILY_LIMIT", "INVITE_LIMIT", "MAX_USERS", "WAITLIST_MAX", "MODEL", "DB_PATH", "BASE_URL"])
+def test_a_blank_optional_setting_falls_back_to_its_default(name, tmp_path):
+    """Platforms that import .env.example can create blank variables; they must not crash or break storage."""
+    import os
+    import subprocess
+    import sys
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", ""), "ADMIN_PHONE": "919999999999",
+           "ANTHROPIC_API_KEY": "x", "BASE_URL": "https://x.test", "DB_PATH": str(tmp_path / "t.db"), name: ""}
+    code = ("import agent; print(agent.DAILY_LIMIT, agent.INVITE_LIMIT, agent.MAX_USERS, agent.WAITLIST_MAX, "
+            "repr(agent.MODEL), repr(agent.DB_PATH), repr(agent.BASE_URL))")
+    out = subprocess.run([sys.executable, "-W", "ignore", "-c", code], env=env, capture_output=True, text=True,
+                         cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert out.returncode == 0, out.stderr[-400:]
+    limits = out.stdout.split()[:4]
+    assert limits == ["10", "10", "200", "100"]
+    assert "claude-haiku-4-5" in out.stdout and "''" not in out.stdout

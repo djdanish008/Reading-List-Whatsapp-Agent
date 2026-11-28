@@ -18,6 +18,7 @@ Find your symptom, then the likely cause. Most problems are configuration, not c
 | `190` (subcode `463`) | Access token expired | New token, update `WA_ACCESS_TOKEN`, restart |
 | `131031` | Business Account locked | [Check health](setup-meta-whatsapp.md#check-account-health-read-only): payment method, verification, business info, or app under the wrong portfolio |
 | `131030` | Recipient not in allowed list | Add the number under API Setup, Manage phone number list |
+| `131047` | Re-engagement message: more than 24 hours since the person last wrote to the bot | Expected when the bot tries to message someone first (for example a late waitlist approval). The person is still in; they are recognised the next time they say hi |
 
 ## Someone I approved from the waitlist was not told
 

@@ -106,5 +106,6 @@ A real number has no 5-recipient limit. Replies within 24 hours of a user's mess
 | `190` / subcode `463` | Access token expired | Create a new token (step 4), update `WA_ACCESS_TOKEN`, restart |
 | `131031` | Business Account locked | Check health (step 3): payment method `141006`, verification `141010`, business info `131000`, or app under the wrong portfolio |
 | `131030` | Recipient not in allowed list | Add the number in API Setup (step 3) |
+| `131047` | Re-engagement message: more than 24 hours since the person last wrote to the bot | Expected for messages the bot sends first (for example a late waitlist approval). Nothing to fix: the person is recognised when they next message |
 | No inbound or status events at all | App not subscribed to the WABA | Step 5.6 |
 | Webhook verification fails | Wrong URL, wrong verify token, or the server is not running | Re-check the URL (no trailing `/`) and token |

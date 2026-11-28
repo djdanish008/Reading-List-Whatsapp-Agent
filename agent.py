@@ -14,10 +14,10 @@ load_dotenv()
 log = logging.getLogger("bot")
 claude = Anthropic()
 
-DB_PATH = os.environ.get("DB_PATH", "bot.db")
-BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000")
+DB_PATH = os.environ.get("DB_PATH") or "bot.db"          # a blank value counts as unset
+BASE_URL = os.environ.get("BASE_URL") or "http://localhost:8000"
 ADMIN = os.environ["ADMIN_PHONE"]
-MODEL = os.environ.get("MODEL", "claude-haiku-4-5")   # cheaper; switch to sonnet anytime
+MODEL = os.environ.get("MODEL") or "claude-haiku-4-5"   # cheaper; switch to sonnet anytime
 BOT_PHONE = os.environ.get("BOT_PHONE", "")   # the bot's own WhatsApp number, digits with country code
 
 # ---------- State: SQLite ----------
@@ -26,16 +26,16 @@ db.execute("""CREATE TABLE IF NOT EXISTS users
               (phone TEXT PRIMARY KEY, sheet_id TEXT, creds TEXT, msgs_today INT DEFAULT 0, day TEXT)""")
 db.execute("CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, used_by TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS pending (token TEXT PRIMARY KEY, phone TEXT, verifier TEXT)")
-DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", 10))     # messages per user per day (admin exempt)
-INVITE_LIMIT = int(os.environ.get("INVITE_LIMIT", 10))   # invites each user may issue (admin exempt)
-MAX_USERS = int(os.environ.get("MAX_USERS", 200))         # total users allowed, to cap cost
+DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT") or 10)     # messages per user per day (admin exempt)
+INVITE_LIMIT = int(os.environ.get("INVITE_LIMIT") or 10)   # invites each user may issue (admin exempt)
+MAX_USERS = int(os.environ.get("MAX_USERS") or 200)         # total users allowed, to cap cost
 db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,)); db.commit()
 db.execute("""CREATE TABLE IF NOT EXISTS history
               (id INTEGER PRIMARY KEY, phone TEXT, role TEXT, text TEXT)""")
 
 db.execute("""CREATE TABLE IF NOT EXISTS waitlist
               (id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE, requested_at TEXT)""")
-WAITLIST_MAX = int(os.environ.get("WAITLIST_MAX", 100))   # people who can be waiting at once
+WAITLIST_MAX = int(os.environ.get("WAITLIST_MAX") or 100)   # people who can be waiting at once
 WAITLIST_DAYS = 90                                         # requests are deleted after this long
 notify = None   # main.py sets this to the WhatsApp sender: notify(phone, text). Best effort.
 
