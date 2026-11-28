@@ -57,6 +57,10 @@ curl -s -w " [%{http_code}]\n" "https://<domain>/login/x"
 
 Then message the bot from your admin number and say `hi`. The root path `/` returns 404 by design; do not set a Railway health check on it.
 
+## Renaming or moving the GitHub repository
+
+Railway tracks the repository by its internal ID, so renaming it on GitHub does not break deployments. Push a small change afterwards to confirm that a new deployment starts. If it does not, open the service's **Settings, Source**: if Railway reports the repository as not found, disconnect and reconnect it. Also check that the repository is still allowed under GitHub, Settings, Applications, Railway, Configure.
+
 ## Updating
 
 - **Rotate the Meta token:** update `WA_ACCESS_TOKEN` and redeploy.
