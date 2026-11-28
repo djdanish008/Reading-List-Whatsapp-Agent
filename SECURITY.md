@@ -18,7 +18,7 @@ If you have accidentally exposed a credential (an API key, a Meta token or app s
   Numeric tricks such as `http://2130706433/` and `http://0x7f.1/` are covered because the check runs on the resolved address.
 - **Google access is minimal.** The only OAuth scope is `https://www.googleapis.com/auth/drive.file`. The bot can only see and edit the spreadsheet it created in the user's Drive.
 - **Credentials are encrypted at rest** with Fernet (`FERNET_KEY`). Without the key, a copy of the database does not reveal usable Google tokens.
-- **Users can leave.** `STOP` / `DISCONNECT` revokes the Google token and deletes the user's rows (`users`, `history`, `pending`) and their number from `invites`. The sheet stays in the user's Drive.
+- **Users can leave.** `STOP` / `DISCONNECT` revokes the Google token and deletes the user's rows (`users`, `history`, `pending`) and their number from `invites` and from the "invited by" records of the people they invited (those people keep their access). Their unused invite codes are deleted. The sheet stays in the user's Drive.
 - **Access control is plain code.** Invites, the admin commands, the daily limit and `STOP` are handled before the model is called, so they cannot be talked around. The user's identity (their phone number) is injected by the code into every tool call; the model cannot choose whose sheet to touch.
 - **Secrets stay out of git.** `.env`, `client_secret.json` and `bot.db` are in `.gitignore`.
 
@@ -33,6 +33,7 @@ These protections are covered by automated tests (`pytest`, see `tests/`).
 | Google OAuth credentials | Fernet-encrypted |
 | Recent chat history (last messages) | Plain text, per phone number |
 | Daily message counter | Plain text |
+| Who invited whom (`users.invited_by`, `invites.created_by`) | Plain text; replaced by `removed` when the inviter sends `STOP` |
 
 The contents of the user's sheet live in their Google Drive, not in the bot's database.
 
@@ -48,7 +49,8 @@ These are real gaps or trade-offs, listed so you can decide whether they matter 
 6. **No automatic data expiry.** Chat history is kept until the user sends `STOP`.
 7. **`FERNET_KEY` and `WA_APP_SECRET` are single points of failure.** If `FERNET_KEY` is lost, stored credentials are unreadable; if it leaks together with the database, credentials are exposed. There is no key rotation tool yet.
 8. **Meta access tokens expire** (system-user tokens can last about 60 days). Monitor delivery failures.
-9. **No rate limiting on the webhook itself** beyond the per-user daily message limit; put the app behind your host's protections if you expect abuse.
+9. **Invites form a tree.** Every connected user can invite others (`INVITE_LIMIT`, default 10), so access spreads by trust, not by approval. `MAX_USERS` (default 200) caps the total and therefore the cost; lower it, or `INVITE_LIMIT`, if you want tighter control. Who invited whom (`users.invited_by`) is personal data stored in plain text; it is replaced by `removed` when the inviter sends `STOP`, and a person's number is added to the database when they are invited, before they have said anything to the bot.
+10. **No rate limiting on the webhook itself** beyond the per-user daily message limit; put the app behind your host's protections if you expect abuse.
 
 ## Hardening checklist for operators
 

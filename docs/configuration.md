@@ -9,7 +9,7 @@ Names are case-sensitive. Values must not have quotes or trailing spaces.
 | Variable | Example | What it is |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | `sk-ant-...` | Your Claude API key. **Secret.** |
-| `ADMIN_PHONE` | `919876543210` | Your own WhatsApp number: digits only, country code first, **no `+`**. The only number allowed to use `/invite`, and exempt from the daily limit. Must **not** be the bot's own number (you cannot message yourself). |
+| `ADMIN_PHONE` | `919876543210` | Your own WhatsApp number: digits only, country code first, **no `+`**. Exempt from the daily message limit and the invite limit. Must **not** be the bot's own number (you cannot message yourself). |
 | `BASE_URL` | `https://bot.example.com` | The public https URL of this app. **No trailing slash.** Used to build the Google redirect URI (`BASE_URL/oauth/callback`) and the sign-in links. Must be https in production. |
 | `WA_VERIFY_TOKEN` | any random string | You invent this and type the same value into Meta's webhook form. |
 | `WA_ACCESS_TOKEN` | `EAAG...` | Meta access token (use a system-user token). **Secret.** Expires; see [Meta setup](setup-meta-whatsapp.md#4-access-token). |
@@ -25,12 +25,14 @@ Names are case-sensitive. Values must not have quotes or trailing spaces.
 | `BOT_PHONE` | empty | The bot's own WhatsApp number (digits only). When set, `/invite` replies include a tap-to-chat `wa.me` link. |
 | `DB_PATH` | `bot.db` | SQLite file location. On a platform with persistent volumes, point it **inside the mounted volume** (e.g. `/data/bot.db`), otherwise the data is lost on every deploy. |
 | `MODEL` | `claude-haiku-4-5` | The Claude model used by the agent. |
+| `DAILY_LIMIT` | `10` | Messages each user may send per day. The admin is exempt. |
+| `INVITE_LIMIT` | `10` | People each user may invite (numbers added plus unused codes). The admin is exempt. |
+| `MAX_USERS` | `200` | Total users allowed, including the admin. When reached, `/invite` and `join <code>` are refused with "I'm full for now". Protects your Claude bill. |
 
 ## Things that are constants in code (for now)
 
 | Constant | Where | Value |
 |---|---|---|
-| `DAILY_LIMIT` | `agent.py` | `5` messages per user per day (admin exempt) |
 | Graph API version | `main.py` | `v21.0` |
 | Page text sent to the model | `agent.py` `PAGE_CHARS` | 3000 characters of title, description and main content |
 | Links saved per message | `agent.py` `MAX_LINKS_PER_MESSAGE` | 5 |

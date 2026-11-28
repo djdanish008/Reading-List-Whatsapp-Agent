@@ -26,10 +26,21 @@ db.execute("""CREATE TABLE IF NOT EXISTS users
               (phone TEXT PRIMARY KEY, sheet_id TEXT, creds TEXT, msgs_today INT DEFAULT 0, day TEXT)""")
 db.execute("CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, used_by TEXT)")
 db.execute("CREATE TABLE IF NOT EXISTS pending (token TEXT PRIMARY KEY, phone TEXT, verifier TEXT)")
-DAILY_LIMIT = 5
+DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", 10))     # messages per user per day (admin exempt)
+INVITE_LIMIT = int(os.environ.get("INVITE_LIMIT", 10))   # invites each user may issue (admin exempt)
+MAX_USERS = int(os.environ.get("MAX_USERS", 200))         # total users allowed, to cap cost
 db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,)); db.commit()
 db.execute("""CREATE TABLE IF NOT EXISTS history
               (id INTEGER PRIMARY KEY, phone TEXT, role TEXT, text TEXT)""")
+
+def add_column(conn, table, column):
+    """CREATE TABLE IF NOT EXISTS never adds columns to an existing table, so add them explicitly."""
+    if column not in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+
+add_column(db, "users", "invited_by")      # who invited this user
+add_column(db, "invites", "created_by")    # who created this invite code
+db.commit()
 if os.environ.get("FERNET_KEY"):
     migrated = migrate_plaintext_creds(db)   # encrypts any leftover plaintext creds; safe to repeat
     if migrated:
@@ -198,12 +209,13 @@ BULLETS = ("• Send me any link (article, X post, GitHub page) and I'll save it
            "with a title, summary and tags\n"
            "• Say \"show my last links\" to see what you saved recently\n"
            "• Say \"change the tags of the last one to ai, tools\" to edit tags\n"
+           f"• Invite friends: send /invite 9876543210 (you can invite up to {INVITE_LIMIT})\n"
            "• Send \"help\" any time to see this list again\n"
            "• Send \"stop\" to disconnect and delete your data from me")
 HELP = "Here's what I can do 📚\n" + BULLETS
 GREETING = "Hi! 👋 I'm your reading-list bot. Here's what I can do:\n" + BULLETS
 GREETING_RE = re.compile(r"(hi+|hello+|hey+|hola|namaste|yo|good\s+(morning|afternoon|evening))\W*", re.I)
-ADMIN_HELP = ("\n\nAdmin:\n• /invite 9876543210 adds a friend and gives you a chat link to send them.\n"
+ADMIN_HELP = ("\n\nAdmin: you can invite without limit.\n• /invite 9876543210 adds a friend and gives you a chat link to send them.\n"
               "• /invite alone makes a one-time invite code.")
 
 def welcome(phone):
@@ -216,43 +228,89 @@ def welcome(phone):
 def chat_link(text):
     return f"https://wa.me/{BOT_PHONE}?text={quote(text)}" if BOT_PHONE else None
 
+def user_count():
+    return db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+def invites_used(phone):
+    """Invites issued: people this user brought in, plus codes they created that nobody has used yet."""
+    brought = db.execute("SELECT COUNT(*) FROM users WHERE invited_by=?", (phone,)).fetchone()[0]
+    pending = db.execute("SELECT COUNT(*) FROM invites WHERE created_by=? AND used_by IS NULL", (phone,)).fetchone()[0]
+    return brought + pending
+
+def invites_left_note(phone):
+    if phone == ADMIN:
+        return ""
+    left = INVITE_LIMIT - invites_used(phone)
+    return "\nThat was your last invite." if left <= 0 else f"\nYou have {left} invite{'s' if left != 1 else ''} left."
+
+FULL_MESSAGE = "I'm full for now, so I can't add anyone new. Please try again later."
+
+def handle_invite(phone, text):
+    """/invite <number> and /invite, for the admin and for connected users. None means: not an inviter."""
+    known = db.execute("SELECT 1 FROM users WHERE phone=?", (phone,)).fetchone()
+    if phone != ADMIN:
+        if not known:
+            return None                      # strangers get the normal invite-only reply
+        if not connected(phone):
+            return f"To invite friends, first connect your Google account (about 30 seconds):\n{connect_google(phone)}"
+    number = None
+    if text != "/invite":
+        number = normalize_in_number(text[len("/invite "):])
+        if not number:
+            return "That doesn't look like an Indian mobile number. Send it as 10 digits, like this:\n/invite 9876543210"
+        if db.execute("SELECT 1 FROM users WHERE phone=?", (number,)).fetchone():    # no invite is used up
+            link = chat_link("Hi")
+            if not link:
+                return f"ℹ️ {number} is already added."
+            return f"ℹ️ {number} is already added. Resend them this chat link if they need it:\n{link}"
+    if phone != ADMIN and invites_used(phone) >= INVITE_LIMIT:
+        return f"You've used all {INVITE_LIMIT} of your invites 🙂"
+    if user_count() >= MAX_USERS:
+        return FULL_MESSAGE
+    if number:
+        db.execute("INSERT INTO users (phone, invited_by) VALUES (?, ?)", (number, phone)); db.commit()
+        link = chat_link("Hi")
+        if not link:
+            reply = f"✅ Added {number}. Ask them to message me (just say hi) and I'll guide them from there."
+        else:
+            reply = f"✅ Added {number}. Send them this link. They tap it, press send, and I'll guide them from there:\n{link}"
+    else:
+        code = secrets.token_hex(3).upper()
+        db.execute("INSERT INTO invites (code, used_by, created_by) VALUES (?, NULL, ?)", (code, phone)); db.commit()
+        link = chat_link(f"join {code}")
+        if not link:
+            reply = f"🎟️ Invite code: {code}\nIt works once. Your friend should message me: join {code}"
+        else:
+            reply = f"🎟️ Invite code: {code}\nIt works once. Send your friend this link. They tap it and press send:\n{link}"
+    return reply + invites_left_note(phone)
+
 def gate(phone, text):
     text = text.strip()
     if text.upper() in {"STOP", "DISCONNECT"}:
         reply = handle_disconnect(phone, db)
         db.execute("UPDATE invites SET used_by='removed' WHERE used_by=?", (phone,))   # don't keep the number
+        db.execute("UPDATE invites SET created_by='removed' WHERE created_by=? AND used_by IS NOT NULL", (phone,))
+        db.execute("DELETE FROM invites WHERE created_by=? AND used_by IS NULL", (phone,))   # their unused codes die with them
+        db.execute("UPDATE users SET invited_by='removed' WHERE invited_by=?", (phone,))      # people they invited stay
         if phone == ADMIN:
             db.execute("INSERT OR IGNORE INTO users (phone) VALUES (?)", (ADMIN,))
         db.commit()
         return reply
-    if phone == ADMIN and text.startswith("/invite "):
-        number = normalize_in_number(text[len("/invite "):])
-        if not number:
-            return "That doesn't look like an Indian mobile number. Send it as 10 digits, like this:\n/invite 9876543210"
-        link = chat_link("Hi")
-        if db.execute("SELECT 1 FROM users WHERE phone=?", (number,)).fetchone():
-            if not link:
-                return f"ℹ️ {number} is already added."
-            return f"ℹ️ {number} is already added. Resend them this chat link if they need it:\n{link}"
-        db.execute("INSERT INTO users (phone) VALUES (?)", (number,)); db.commit()
-        if not link:
-            return f"✅ Added {number}. Ask them to message me (just say hi) and I'll guide them from there."
-        return f"✅ Added {number}. Send them this link. They tap it, press send, and I'll guide them from there:\n{link}"
-    if phone == ADMIN and text == "/invite":
-        code = secrets.token_hex(3).upper()
-        db.execute("INSERT INTO invites VALUES (?, NULL)", (code,)); db.commit()
-        link = chat_link(f"join {code}")
-        if not link:
-            return f"🎟️ Invite code: {code}\nIt works once. Your friend should message me: join {code}"
-        return f"🎟️ Invite code: {code}\nIt works once. Send your friend this link. They tap it and press send:\n{link}"
+    if text == "/invite" or text.startswith("/invite "):
+        reply = handle_invite(phone, text)
+        if reply is not None:
+            return reply
     user = db.execute("SELECT day, msgs_today FROM users WHERE phone=?", (phone,)).fetchone()
     if not user:
         m = re.match(r"join\s+(\w+)", text, re.I)
-        if m and db.execute("SELECT 1 FROM invites WHERE code=? AND used_by IS NULL",
-                            (m.group(1).upper(),)).fetchone():
+        invite = db.execute("SELECT created_by FROM invites WHERE code=? AND used_by IS NULL",
+                            (m.group(1).upper(),)).fetchone() if m else None
+        if invite:
+            if user_count() >= MAX_USERS:
+                return FULL_MESSAGE                 # the code is not used up
             db.execute("UPDATE invites SET used_by=? WHERE code=?", (phone, m.group(1).upper()))
-            db.execute("INSERT INTO users (phone, day, msgs_today) VALUES (?,?,0)",
-                       (phone, datetime.date.today().isoformat()))
+            db.execute("INSERT INTO users (phone, day, msgs_today, invited_by) VALUES (?,?,0,?)",
+                       (phone, datetime.date.today().isoformat(), invite[0]))
             db.commit()
             return welcome(phone)
         if m:

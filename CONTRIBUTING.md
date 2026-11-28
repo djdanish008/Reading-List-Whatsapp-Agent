@@ -5,7 +5,7 @@ Thanks for your interest! This project is deliberately small so that it stays ea
 ## Ways to help
 
 - **Fix a documented limitation.** See the [limitations in the README](README.md#known-limitations) and [SECURITY.md](SECURITY.md#known-limitations). The most valuable are:
-  - making `DAILY_LIMIT`, the default country code and the Graph API version configurable
+  - making the default country code and the Graph API version configurable
   - generalising `/invite <number>` beyond Indian mobile numbers
   - a webhook rate limit and a persistent (not in-memory) duplicate-message filter
   - a key-rotation tool for `FERNET_KEY`
