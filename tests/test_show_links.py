@@ -13,6 +13,8 @@ def row(i):
 
 
 class FakeSheet:
+    row_count = 1000
+
     def __init__(self, rows):
         self.rows = rows
 

@@ -83,8 +83,10 @@ Order matters. Each step either returns a reply (the model is never called) or f
 | `fetch_page(url)` | Downloads a page and returns its title, description and main text, capped at 3000 characters. For `x.com` / `twitter.com` status URLs it calls the public oEmbed endpoint instead | Goes through `safe_fetch.py`: public addresses only, validated on every redirect, size/time capped. Errors are returned as text so the model can say so and still save the link |
 | `connect_google()` | Creates a one-time token and returns `BASE_URL/login/<token>` | |
 | `save_to_sheet(url, title, summary, tags)` | Appends a row: date, link, title, summary, tags | Uses the caller's own credentials |
-| `list_recent(n)` | Returns the last `n` rows | Lets the model resolve "the last one" |
+| `list_recent(n)` | Returns the last `n` rows | Lets the model resolve "the last one". Reads only the end of a big sheet (see below) |
 | `update_tags(url, tags)` | Finds the row by exact URL and replaces its tags | |
+
+**Reading the sheet.** The sheet is the only copy of a user's links; the bot's database stores no links. "Show my last links" and `list_recent` read the sheet on every request. For sheets up to 1,000 grid rows that is one read of the whole sheet. For larger sheets (`BIG_SHEET_ROWS` in `agent.py`) the bot first reads only column B to find the last row, then fetches a window of the final rows (at least 30), and falls back to a full read only if many rows near the end were deleted.
 
 The user's phone number is injected by the code (`NEEDS_PHONE`), never chosen by the model, so one user can never reach another user's sheet by prompt.
 

@@ -34,6 +34,8 @@ Names are case-sensitive. Values must not have quotes or trailing spaces.
 | Graph API version | `main.py` | `v21.0` |
 | Page text sent to the model | `agent.py` `PAGE_CHARS` | 3000 characters of title, description and main content |
 | Links saved per message | `agent.py` `MAX_LINKS_PER_MESSAGE` | 5 |
+| Links shown by "show my last links" | `agent.py` `DEFAULT_SHOWN` / `MAX_SHOWN` | 5 by default, at most 10 |
+| Sheet size above which only the last rows are read | `agent.py` `BIG_SHEET_ROWS` | 1000 grid rows |
 | Page download limits | `safe_fetch.py` | 2 MB, 20 s overall, 5 redirects, ports 80/443 only, text content only |
 | History sent to the model | `agent.py` `get_history` | last 6 messages |
 | OAuth scope | `agent.py` `SCOPES` | `drive.file` only |

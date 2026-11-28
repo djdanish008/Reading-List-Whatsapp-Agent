@@ -107,9 +107,28 @@ def save_to_sheet(phone, url, title, summary, tags):
     _ws(phone).append_row([datetime.date.today().isoformat(), url, title, summary, ", ".join(tags)])
     return "Saved."
 
+BIG_SHEET_ROWS = 1000   # up to this many grid rows, one full read is cheaper than two calls
+
+def recent_rows(ws, n):
+    """The last saved rows (newest last), without downloading a big sheet in full.
+    May include a few blank or deleted rows; callers keep only rows that have a link."""
+    if ws.row_count <= BIG_SHEET_ROWS:
+        return ws.get_all_values()[1:]
+    last = len(ws.col_values(2))                      # column B (the links) is the cheapest way to find the end
+    if last < 2:
+        return []
+    first = max(2, last - max(30, n * 4) + 1)
+    rows = ws.get(f"A{first}:E{last}")
+    if first > 2 and sum(1 for r in rows if len(r) > 1 and r[1].strip()) < n:
+        rows = ws.get(f"A2:E{last}")                  # many deleted rows near the end: read everything
+    return rows
+
+def has_link(row):
+    return len(row) > 1 and bool(row[1].strip())
+
 def list_recent(phone, n=5):
-    rows = _ws(phone).get_all_values()[1:]
-    return json.dumps(rows[-n:]) if rows else "The sheet is empty."
+    rows = [r for r in recent_rows(_ws(phone), n) if has_link(r)][-n:]
+    return json.dumps(rows) if rows else "The sheet is empty."
 
 def update_tags(phone, url, tags):
     ws = _ws(phone)
@@ -351,11 +370,11 @@ def show_links(phone, text):
     count = m.group(1) or m.group(2)
     n = min(max(int(count), 1), MAX_SHOWN) if count else (1 if m.group(3).lower() == "link" else DEFAULT_SHOWN)
     try:
-        rows = _ws(phone).get_all_values()[1:]
+        rows = recent_rows(_ws(phone), n)
     except Exception:
         log.exception("could not read the sheet")
         return "I couldn't read your sheet just now. Please try again in a moment. If it keeps happening, send \"stop\" and connect Google again."
-    rows = [r + [""] * (5 - len(r)) for r in rows if len(r) > 1 and r[1].strip()]
+    rows = [r + [""] * (5 - len(r)) for r in rows if has_link(r)]
     if not rows:
         return "You haven't saved any links yet. Send me a link and I'll save it to your sheet."
     latest = rows[-n:][::-1]                          # newest first
