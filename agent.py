@@ -5,6 +5,7 @@ from anthropic import Anthropic
 from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from crypto import encrypt, load_creds_json, migrate_plaintext_creds
 from stop_handler import handle_disconnect
 from safe_fetch import fetch_text
@@ -110,15 +111,30 @@ def connect_google(phone):
 
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
-def _ws(phone):
+class NeedsReconnect(Exception):
+    """Google no longer honours this user's saved sign-in (revoked, or expired), so they must sign in again."""
+
+def _creds(phone):
+    """The user's Google credentials (refreshed if needed) and sheet id. Cheap when the token is still valid."""
     row = db.execute("SELECT sheet_id, creds FROM users WHERE phone=?", (phone,)).fetchone()
     if not row or not row[1]:
         raise ValueError("NO_SHEET")
     creds = Credentials.from_authorized_user_info(json.loads(load_creds_json(row[1])), SCOPES)
     if creds.expired:
-        creds.refresh(Request())
+        try:
+            creds.refresh(Request())
+        except RefreshError as e:
+            if getattr(e, "retryable", False) or "invalid_grant" not in str(e):
+                raise                                              # a temporary problem: try again later
+            log.warning("a user's Google access was revoked or has expired")
+            db.execute("UPDATE users SET creds=NULL WHERE phone=?", (phone,)); db.commit()   # keep sheet_id: reused on reconnect
+            raise NeedsReconnect() from e
         db.execute("UPDATE users SET creds=? WHERE phone=?", (encrypt(creds.to_json()), phone)); db.commit()
-    return gspread.authorize(creds).open_by_key(row[0]).sheet1
+    return creds, row[0]
+
+def _ws(phone):
+    creds, sheet_id = _creds(phone)
+    return gspread.authorize(creds).open_by_key(sheet_id).sheet1
 
 def save_to_sheet(phone, url, title, summary, tags):
     _ws(phone).append_row([datetime.date.today().isoformat(), url, title, summary, ", ".join(tags)])
@@ -178,7 +194,7 @@ tools = [
 ]
 
 def system_prompt(phone):
-    sheet = "connected" if get_sheet_id(phone) else "NOT connected"
+    sheet = "connected" if connected(phone) else "NOT connected"
     return f"""You manage this user's reading list on WhatsApp. Write like a friendly text message:
 short, plain words, no markdown, at most one emoji. Never mention tools, APIs or errors in technical
 terms; if something fails, say what happened in plain words and what the user should do next.
@@ -242,7 +258,7 @@ ADMIN_HELP = ("\n\nAdmin: you can invite without limit.\n• /invite 9876543210 
 
 def welcome(phone):
     msg = GREETING + (ADMIN_HELP if phone == ADMIN else "")
-    if not get_sheet_id(phone):
+    if not connected(phone):
         msg += ("\n\nFirst, connect your Google account (about 30 seconds) so I have somewhere "
                 f"to save things:\n{connect_google(phone)}")
     return msg
@@ -497,6 +513,16 @@ def bare_urls(text):
 def extract_urls(text):
     return list(dict.fromkeys(m.rstrip(".,;:!?)]}>'\"") for m in URL_RE.findall(text)))
 
+def reconnect_message(phone):
+    return ("Your Google connection has expired or was removed, so I can't reach your sheet right now. "
+            f"Please sign in again (about 30 seconds):\n{connect_google(phone)}\n"
+            "Your saved links stay in your Google Drive, and I'll go back to using your sheet.")
+
+def needs_reconnect(phone):
+    """A user who had a sheet, but whose Google sign-in has since been dropped."""
+    row = db.execute("SELECT sheet_id, creds FROM users WHERE phone=?", (phone,)).fetchone()
+    return bool(row and row[0] and not row[1])
+
 def connected(phone):
     row = db.execute("SELECT sheet_id, creds FROM users WHERE phone=?", (phone,)).fetchone()
     return bool(row and row[0] and row[1])
@@ -517,12 +543,15 @@ def confirmation(title, tags, unreadable=False):
     return line + ("\nI couldn't open that page, so I saved it using the link only." if unreadable else "")
 
 def save_links(phone, urls, usage):
+    _creds(phone)                      # raises NeedsReconnect before any page is fetched or model call is paid for
     lines = []
     for url in urls[:MAX_LINKS_PER_MESSAGE]:
         page = fetch_page(url)
         try:
             info = describe_link(url, page, usage)
             save_to_sheet(phone, url, info["title"], info["summary"], info["tags"])
+        except NeedsReconnect:
+            raise
         except Exception:
             log.exception("saving a link failed")
             lines.append(f"I couldn't save {url}. Please send it again in a moment.")
@@ -548,6 +577,8 @@ def show_links(phone, text):
     n = min(max(int(count), 1), MAX_SHOWN) if count else (1 if m.group(3).lower() == "link" else DEFAULT_SHOWN)
     try:
         rows = recent_rows(_ws(phone), n)
+    except NeedsReconnect:
+        raise
     except Exception:
         log.exception("could not read the sheet")
         return "I couldn't read your sheet just now. Please try again in a moment. If it keeps happening, send \"stop\" and connect Google again."
@@ -589,6 +620,8 @@ def agent_reply(phone, text, usage):
             args = {"phone": phone, **b.input} if b.name in NEEDS_PHONE else b.input
             try:
                 out = TOOLS[b.name](**args)
+            except NeedsReconnect:
+                raise
             except ValueError:
                 out = "ERROR: no sheet connected yet."
             except Exception as e:
@@ -611,14 +644,20 @@ def run(phone, text):
     if blocked:
         return blocked
     usage = Usage()
-    urls = bare_urls(text)
-    shown = show_links(phone, text)
-    if shown is not None:
-        reply, path = shown, "show"
-    elif urls and connected(phone):
-        reply, path = save_links(phone, urls, usage), "links"
+    if needs_reconnect(phone):
+        reply, path = reconnect_message(phone), "reconnect"
     else:
-        reply, path = agent_reply(phone, text, usage)
+        try:
+            urls = bare_urls(text)
+            shown = show_links(phone, text)
+            if shown is not None:
+                reply, path = shown, "show"
+            elif urls and connected(phone):
+                reply, path = save_links(phone, urls, usage), "links"
+            else:
+                reply, path = agent_reply(phone, text, usage)
+        except NeedsReconnect:
+            reply, path = reconnect_message(phone), "reconnect"
     add_history(phone, "user", text)
     add_history(phone, "assistant", reply)
     usage.log(path)

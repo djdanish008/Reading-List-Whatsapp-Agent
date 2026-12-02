@@ -74,6 +74,18 @@ The agent raised an exception. Look at the logs for `agent failed` and the trace
 | Sign-in works but the next save fails | Sheets or Drive API not enabled, or `FERNET_KEY` changed | Enable the APIs; restore the original key |
 | Everyone has to sign in again after a deploy | Database not on a persistent volume, or `FERNET_KEY` changed | [Add a volume and set `DB_PATH`](deploy-railway.md#4-add-a-volume-so-data-survives-deploys); keep the key stable |
 
+## The bot says "Your Google connection has expired or was removed"
+
+Google refused to refresh the user's saved sign-in. In the logs the cause is `RefreshError: invalid_grant: Token has been expired or revoked`, followed by `a user's Google access was revoked or has expired`. Typical causes:
+
+- **The user signed in while your Google app was still in Testing mode.** Sign-ins made then expire after about 7 days, even if you publish the app later. Everyone who signed in during testing has to sign in once more.
+- The user removed the bot at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), or changed or reset their Google security settings.
+- The user signed in very many times (Google keeps a limited number of live sign-ins per account and app, and the oldest stop working).
+
+What the bot does: it drops the dead credentials, **keeps the sheet id**, and replies with a fresh sign-in link, without fetching the page or calling the model. When the user signs in again, the bot reuses their existing sheet if Google still lets it open (their links are all still there), and otherwise creates a new one. Their old sheet stays in their Drive either way. Only a *permanent* refusal (`invalid_grant`) triggers this; temporary Google errors are retried normally.
+
+If many users are affected at once, check that the Google app's publishing status is **In production** (see [Google Cloud setup](setup-google-cloud.md#publishing-your-app)).
+
 ## The bot said "Saved" but the link is not in the sheet
 
 Older versions could do this: the model sometimes wrote "Saved ✅ ..." without calling the save tool. Current versions save in code (bare links) and verify claims (agent path); see [token-usage.md](token-usage.md#reliability-finding-the-old-loop-could-claim-a-save-that-never-happened). If it still happens, look for `model claimed a save without calling save_to_sheet` in the logs, and for `saving a link failed` (a Google or sheet error). Links saved while an old version was running may be missing; compare your chat with the sheet and resend any that are absent.

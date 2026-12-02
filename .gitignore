@@ -5,3 +5,4 @@ sa.json
 bot.db
 client_secret.json
 .pytest_cache/
+.DS_Store

@@ -40,6 +40,7 @@ def user(request):
 @pytest.fixture()
 def saved(monkeypatch):
     rows = []
+    monkeypatch.setattr(agent, "_creds", lambda phone: (object(), "sheet"))     # a working Google sign-in
     monkeypatch.setattr(agent, "save_to_sheet", lambda phone, url, title, summary, tags: rows.append((url, title, summary, tags)) or "Saved.")
     monkeypatch.setitem(agent.TOOLS, "save_to_sheet", agent.save_to_sheet)
     monkeypatch.setattr(agent, "fetch_page", lambda url: f"Title: Page about {url[-6:]}\nSome article text.")

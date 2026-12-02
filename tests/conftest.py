@@ -12,5 +12,7 @@ os.environ.setdefault("WA_ACCESS_TOKEN", "dummy")
 os.environ.setdefault("WA_PHONE_NUMBER_ID", "1")
 os.environ.setdefault("WA_APP_SECRET", "test-app-secret")
 os.environ.setdefault("ANTHROPIC_API_KEY", "dummy")
+from cryptography.fernet import Fernet
+os.environ.setdefault("FERNET_KEY", Fernet.generate_key().decode())   # a throwaway key for each test run
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

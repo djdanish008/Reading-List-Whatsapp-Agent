@@ -57,8 +57,17 @@ def callback(state: str, code: str = "", error: str = ""):
         f.fetch_token(code=code)
         creds = f.credentials
         creds_json = encrypt(creds.to_json())
-        ss = gspread.authorize(creds).create("Reading List")          # created in THEIR Drive
-        ss.sheet1.append_row(["Date", "Link", "Title", "Summary", "Tags"])
+        client = gspread.authorize(creds)
+        ss, reused = None, False
+        previous = db.execute("SELECT sheet_id FROM users WHERE phone=?", (phone,)).fetchone()
+        if previous and previous[0]:                                   # signing in again: keep their sheet if we can
+            try:
+                ss = client.open_by_key(previous[0]); ss.sheet1; reused = True
+            except Exception:
+                log.info("the previous sheet is not reachable; creating a new one"); ss = None
+        if ss is None:
+            ss = client.create("Reading List")                         # created in THEIR Drive
+            ss.sheet1.append_row(["Date", "Link", "Title", "Summary", "Tags"])
     except Exception:
         log.exception("google sign-in failed")
         return page("Something went wrong",
@@ -67,6 +76,11 @@ def callback(state: str, code: str = "", error: str = ""):
     db.execute("UPDATE users SET sheet_id=?, creds=? WHERE phone=?", (ss.id, creds_json, phone))
     db.execute("INSERT OR IGNORE INTO used_tokens (token) VALUES (?)", (state,))
     db.execute("DELETE FROM pending WHERE token=?", (state,)); db.commit()
+    if reused:
+        return page("✅ You're reconnected!",
+                    f"I'm using your existing <b>Reading List</b> sheet again: "
+                    f"<a href='{ss.url}'>open it</a>. Your saved links are all still there.<br><br>"
+                    f"Go back to WhatsApp and send me any link.")
     return page("✅ You're all set!",
                 f"I created a sheet called <b>Reading List</b> in your Google Drive: "
                 f"<a href='{ss.url}'>open it</a>.<br><br>Now go back to WhatsApp and send me any link. "

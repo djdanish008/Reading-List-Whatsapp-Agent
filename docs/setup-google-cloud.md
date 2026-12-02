@@ -13,7 +13,7 @@ The bot signs each user in with Google and creates a spreadsheet in **their** Dr
 1. Set the **app name** and **support email**; choose audience **External**.
 2. Under **Data access**, add exactly one scope: `https://www.googleapis.com/auth/drive.file`.
    It is a non-sensitive scope that only lets the app touch files it created itself. Do not add `drive` or `spreadsheets`.
-3. While the app is in **Testing**, only the accounts you list as **test users** can sign in, and (per Google's documentation at the time of writing) refresh tokens expire after about 7 days. Add your own account as a test user while developing.
+3. While the app is in **Testing**, only the accounts you list as **test users** can sign in, and (per Google's documentation at the time of writing) refresh tokens expire after about 7 days. Add your own account as a test user while developing. **Expect everyone who signed in during Testing to be asked to sign in again about a week later**, even if you publish in the meantime; the bot handles that by sending them a fresh link (see [troubleshooting](troubleshooting.md#the-bot-says-your-google-connection-has-expired-or-was-removed)).
 
 ## 3. Create the OAuth client
 
